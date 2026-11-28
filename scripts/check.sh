@@ -19,8 +19,15 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-PYTHON="${PYTHON:-python3}"
-if [[ -x ".venv/bin/python" ]]; then PYTHON="$REPO_ROOT/.venv/bin/python"; fi
+if [[ -z "${PYTHON:-}" ]]; then
+  if [[ -x ".venv/bin/python" ]]; then
+    PYTHON="$REPO_ROOT/.venv/bin/python"
+  elif command -v python >/dev/null 2>&1; then
+    PYTHON="python"
+  else
+    PYTHON="python3"
+  fi
+fi
 
 MODE="${1:-all}"
 case "$MODE" in
@@ -34,7 +41,20 @@ esac
 run() {
   local label="$1"; shift
   echo "── ${label} ─────────────────────────────────────────────"
-  "$PYTHON" -m "$@"
+  local tmp_log
+  tmp_log="$(mktemp)"
+  if ! "$PYTHON" -m "$@" >"$tmp_log" 2>&1; then
+    cat "$tmp_log"
+    if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+      local summary
+      summary="$(tail -n 25 "$tmp_log" | tr '\n' ' ' | cut -c1-800)"
+      echo "::error title=${label} failed::${summary}"
+    fi
+    rm -f "$tmp_log"
+    exit 1
+  fi
+  cat "$tmp_log"
+  rm -f "$tmp_log"
 }
 
 if [[ "$MODE" == "all" || "$MODE" == "style" ]]; then

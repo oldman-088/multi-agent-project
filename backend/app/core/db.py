@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
 from backend.app.core.config import get_settings
 
@@ -56,10 +57,11 @@ def get_engine(database_url: str | None = None) -> AsyncEngine:
         database_url if database_url is not None else get_settings().database_url
     )
     if _engine is None or _configured_url != target_url:
-        connect_args: dict[str, Any] = {}
+        engine_kwargs: dict[str, Any] = {"future": True}
         if target_url.startswith("sqlite"):
-            connect_args["timeout"] = 15
-        _engine = create_async_engine(target_url, future=True, connect_args=connect_args)
+            engine_kwargs["connect_args"] = {"timeout": 30}
+            engine_kwargs["poolclass"] = NullPool
+        _engine = create_async_engine(target_url, **engine_kwargs)
         _attach_sqlite_pragmas(_engine, target_url)
         _session_factory = async_sessionmaker(
             _engine,

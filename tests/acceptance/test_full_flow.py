@@ -791,6 +791,7 @@ class TestAgentsChatWebSocketAndAutonomy:
         assert any(a["action"] == "tool.workspace_note" for a in audits)
 
         # Verify WebSocket auth guard + reconnection cursor replay (?after_sequence=2)
+        await dispose_engine()
         with TestClient(app) as sync_client:
             sync_client.cookies.clear()
             with pytest.raises(Exception):
@@ -798,13 +799,15 @@ class TestAgentsChatWebSocketAndAutonomy:
                     ws_unauth.receive_json()
 
             with sync_client.websocket_connect(
-                f"/ws/runs/{run_id}?after_sequence=2&token={token}"
+                f"/ws/runs/{run_id}?after_sequence=2&token={token}",
+                headers={"origin": "http://127.0.0.1:3000"},
             ) as ws:
                 replayed = []
                 for _ in range(len(events) - 2):
                     replayed.append(ws.receive_json())
                 assert all(item["sequence"] > 2 for item in replayed)
                 assert [item["sequence"] for item in replayed] == sequences[2:]
+        await dispose_engine()
 
     async def test_autonomy_levels_0_to_3_and_policy_confirmation_guard(
         self, integrated_env: dict[str, Any]
