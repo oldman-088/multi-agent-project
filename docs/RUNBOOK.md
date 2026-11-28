@@ -272,6 +272,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | فشل على `forbidOnly` في CI | `test.only` متروك | احذف `.only` | `npx playwright test --list` تُظهر ما سيُنتقى |
 | «workflow file issue», صفر مهام | `hashFiles` في `if:` على مستوى المهمة، أو `if: -f <file>` | انقل الشرط إلى **الخطوة** بعد `checkout` | `node tests/ci/check-ci-workflow.mjs` يكشفها محليًا |
 | PR بلا أي فحوصات | الملفات المُعدَّلة خارج مُرشِّح `paths:` | عاين `on.pull_request.paths` في `.github/workflows/ci.yml`؛ `workflow_dispatch` يُجبر التشغيل | — |
+| طلب لا يُدمج برسالة `Pull Request is still a draft` | الفرع اكتملت مراجعته وبقي بصفة مسودة، وهو حاجز الدمج الافتراضي عند العاملين | حوِّله إلى جاهز للمراجعة: `gh pr ready <n>` ثم أخبر المدير؛ لا تُعدِل كودًا لهذا الغرض | لا تدمج بيدك ولا تُغيّر حالة الحماية — الدمج للمدير عند اخضرار CI (`AGENTS.md` §3) |
 | تعارض دمج على `scripts/check.sh` | PR #6 يجلب بوابة شاملة لـ `apps/backend` | ابقِ نسخة PR #6 وتأكّد أن `python -m pytest tests/orchestrator` ضمن بوابة الاختبار عنده | التوجيه موثَّق في رأس الملف نفسه |
 | تسرّب سرّي في سجل/ملف | قيمة مكتوبة بدل `env:VAR` | أزلها، أدر المفتاح، وسجّل الحادثة | لا تدمج أبدًا (`AGENTS.md` §4) |
 
