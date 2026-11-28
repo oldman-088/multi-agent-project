@@ -62,10 +62,8 @@ known-first-party = ["orchestrator", "backend", "integrations"]
 strict = true
 files = [
     "orchestrator",
-    "backend/app/core",
-    "backend/app/connections",
-    "backend/app/runtimes",
-    "integrations/browser_bridge",
+    "backend",
+    "integrations",
 ]
 
 [[tool.mypy.overrides]]

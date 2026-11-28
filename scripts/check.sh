@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# scripts/check.sh — project quality gate (docs/SPEC.md §9) for the slices
-# present in this repository.
+# scripts/check.sh — integrated project quality gate (docs/SPEC.md §9).
 #
-# This version gates the shared task-manifest slice (`orchestrator/` +
-# `tests/orchestrator/`, contract `docs/ORCHESTRATION.md`):
-#   style   — ruff check + ruff format --check
-#   types   — mypy (strict)
-#   tests   — pytest
-#
-# Coordination note (parallel pull requests): PR #6 (AATM-c73bfd0e, Worker 4)
-# brings a superset gate covering apps/backend (ruff/mypy/pytest/Alembic) plus
-# a `backend/` slice section whose `pytest tests` line also collects
-# `tests/orchestrator/` once that slice exists. If this file conflicts at merge
-# time, keep PR #6's version and ensure `python -m pytest tests/orchestrator`
-# is part of its test gate.
+# Verifies all Python slices in the NEXUS AGENT OS repository:
+#   style   — ruff check + ruff format --check (orchestrator, backend, integrations, tests)
+#   types   — mypy strict (orchestrator, backend, integrations)
+#   tests   — pytest (tests/orchestrator + tests/acceptance, including Alembic reversibility)
 #
 # Usage:
 #   scripts/check.sh            # style + types + tests
@@ -47,16 +38,16 @@ run() {
 }
 
 if [[ "$MODE" == "all" || "$MODE" == "style" ]]; then
-  run "ruff check (orchestrator, tests/orchestrator)" ruff check orchestrator tests/orchestrator
-  run "ruff format --check (orchestrator, tests/orchestrator)" ruff format --check orchestrator tests/orchestrator
+  run "ruff check (orchestrator, backend, integrations, tests)" ruff check orchestrator backend integrations tests
+  run "ruff format --check (orchestrator, backend, integrations, tests)" ruff format --check orchestrator backend integrations tests
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
-  run "mypy strict (orchestrator)" mypy orchestrator
+  run "mypy strict (orchestrator, backend, integrations)" mypy orchestrator backend integrations
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  run "pytest (tests/orchestrator)" pytest tests/orchestrator -q
+  run "pytest (orchestrator + full-flow acceptance + Alembic cycle)" pytest tests/orchestrator tests/acceptance -q
 fi
 
 echo "CHECK PASSED"

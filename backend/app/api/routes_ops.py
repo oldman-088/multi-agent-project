@@ -290,7 +290,7 @@ async def get_emergency_stop_state(
 @router.post("/api/system/emergency-stop")
 async def activate_emergency_stop(
     body: EmergencyStopBody | None = None,
-    principal: Principal = Depends(get_current_principal),
+    principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     reason = sanitize_untrusted_content(
