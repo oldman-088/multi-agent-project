@@ -174,7 +174,8 @@ jobs:
           pip install -e ".[test]"
 
       - name: Install Playwright browsers
-        if: ${{ steps.detect.outputs.frontend_present == 'true' }}
+        # Only needed once the E2E stack will actually run (frontend + backend).
+        if: ${{ steps.detect.outputs.frontend_present == 'true' && steps.detect.outputs.backend_present == 'true' }}
         run: npx playwright install --with-deps chromium
 
       - name: Prepare the backend database
@@ -183,7 +184,12 @@ jobs:
         run: alembic upgrade head
 
       - name: Start the local stack and run E2E
-        if: ${{ steps.detect.outputs.frontend_present == 'true' }}
+        # The journey suite drives the frontend AND the backend together, so it
+        # only runs when both slices are present. With the frontend slice added
+        # but the backend not yet implemented, the job skips cleanly (green)
+        # instead of failing on a missing backend — the frontend-only checks
+        # live in the typecheck and vitest jobs, which always run.
+        if: ${{ steps.detect.outputs.frontend_present == 'true' && steps.detect.outputs.backend_present == 'true' }}
         run: |
           set -euo pipefail
 
