@@ -8,6 +8,12 @@ name: ci
 # the project check script, the TypeScript type check and the Playwright E2E
 # suite against a locally started frontend + backend stack.
 #
+# The `validate` job also gates the operations documentation (`docs/RUNBOOK.md`,
+# `docs/DELIVERY.md`) against this workflow, the vite/Playwright configuration
+# and the repository's actual container configuration, so the runbook cannot
+# drift from what the pipeline really does. `docs/**` is therefore part of the
+# trigger paths below: a documentation-only change must still be verified.
+#
 # It does NOT start the services for you outside CI: the E2E job starts the
 # backend (uvicorn) and the frontend dev server itself, waits for both to be
 # healthy and then runs `playwright test`.
@@ -24,6 +30,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/ci.yml"
+      - "docs/**"
       - "tests/ci/**"
       - "tests/e2e/**"
       - "frontend/**"
@@ -37,6 +44,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/ci.yml"
+      - "docs/**"
       - "tests/ci/**"
       - "tests/e2e/**"
       - "frontend/**"
@@ -60,6 +68,11 @@ jobs:
   # Always runs: validates that this workflow file itself is well-formed and
   # contains every gate the E2E pull request needs. This is the automated test
   # for the CI configuration.
+  #
+  # It also gates the operations documentation (docs/RUNBOOK.md,
+  # docs/DELIVERY.md) against the real configuration. Both checks use Node
+  # built-ins only — no `npm ci`, no Python — so this job can never go red for
+  # a missing dependency (AGENTS.md E49) and runs on a docs-only pull request.
   validate:
     name: Validate CI workflow
     runs-on: ubuntu-latest
@@ -71,6 +84,8 @@ jobs:
           node-version: "20"
       - name: Validate the workflow definition
         run: node tests/ci/check-ci-workflow.mjs
+      - name: Validate the runbook and delivery documents
+        run: node tests/ci/check-delivery-docs.mjs
 
   # TypeScript gate. Guarded at STEP level on the TypeScript project file:
   # `tsc --noEmit` reads tsconfig.json, so the job only does work when a TS

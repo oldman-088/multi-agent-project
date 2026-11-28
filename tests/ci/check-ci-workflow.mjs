@@ -15,6 +15,9 @@
  *   - it has a TypeScript type-check job;
  *   - it has an E2E job that starts a local frontend + backend and runs
  *     Playwright against them;
+ *   - the always-run `validate` job also gates the operations documentation
+ *     (docs/RUNBOOK.md, docs/DELIVERY.md) via tests/ci/check-delivery-docs.mjs,
+ *     and `docs/**` is part of the trigger paths;
  *   - every slice-presence guard is a valid GitHub Actions expression placed on
  *     the step that needs the slice (never on a job-level `if`).
  */
@@ -76,6 +79,36 @@ section('Environment + dependencies', () => {
 
 section('Check script', () => {
   check('runs the project check script (scripts/check.sh)', has(content, 'scripts/check.sh'));
+});
+
+section('Operations-documentation gate', () => {
+  // docs/RUNBOOK.md and docs/DELIVERY.md are kept honest by tests/ci/
+  // check-delivery-docs.mjs. That gate must stay wired into the ALWAYS-RUN
+  // `validate` job (which installs nothing), so a docs-only pull request can
+  // never merge with a runbook that drifted from the configuration.
+  check(
+    'runs the runbook/delivery documentation validator',
+    has(content, 'node tests/ci/check-delivery-docs.mjs')
+  );
+  check('triggers on documentation changes', has(content, '"docs/**"'));
+  const docsGate = content.indexOf('node tests/ci/check-delivery-docs.mjs');
+  const validateJob = content.indexOf('\n  validate:\n');
+  const typecheckJob = content.indexOf('\n  typecheck:\n');
+  check(
+    'the documentation gate lives in the always-run validate job (before typecheck)',
+    docsGate > validateJob && (typecheckJob === -1 || docsGate < typecheckJob),
+    `validate@${validateJob} docsStep@${docsGate} typecheck@${typecheckJob}`
+  );
+  // The validate job must not be gated on any hashFiles/slice condition: it is
+  // the job the documentation contract depends on.
+  const validateBody = content.slice(
+    validateJob,
+    typecheckJob === -1 ? content.length : typecheckJob
+  );
+  check(
+    'the validate job itself runs unconditionally (no job/step presence guard)',
+    !/^ {4}if:/m.test(validateBody) && !/^ {8}if:/m.test(validateBody)
+  );
 });
 
 section('TypeScript gate', () => {
