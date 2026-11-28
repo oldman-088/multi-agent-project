@@ -81,6 +81,10 @@ if importlib.util.find_spec("backend") is None:  # pragma: no cover - env guard
     )
 
 import pytest_asyncio  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker  # noqa: E402
+
 from backend.app.core.config import Settings  # noqa: E402
 from backend.app.core.security import create_token, hash_password, new_id  # noqa: E402
 from backend.app.db.base import Base  # noqa: E402
@@ -90,9 +94,6 @@ from backend.app.models.enums import OrgRole  # noqa: E402
 from backend.app.models.identity import Organization, OrganizationMember, User  # noqa: E402
 from backend.app.models.runs import Event, ToolDefinition  # noqa: E402
 from backend.app.services import event_service  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
-from sqlalchemy.exc import IntegrityError  # noqa: E402
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker  # noqa: E402
 
 #: Generated per run, so the test file never carries a credential-like literal.
 JWT_SECRET = secrets.token_urlsafe(48)

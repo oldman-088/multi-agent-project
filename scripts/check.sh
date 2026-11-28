@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# scripts/check.sh — project quality gate (docs/SPEC.md §9) for the slices
-# present in this repository.
+# scripts/check.sh — integrated project quality gate (docs/SPEC.md §9).
 #
-# This version gates the shared task-manifest slice (`orchestrator/` +
-# `tests/orchestrator/`, contract `docs/ORCHESTRATION.md`):
-#   style   — ruff check + ruff format --check
-#   types   — mypy (strict)
-#   tests   — pytest
-#
-# Coordination note (parallel pull requests): PR #6 (AATM-c73bfd0e, Worker 4)
-# brings a superset gate covering apps/backend (ruff/mypy/pytest/Alembic) plus
-# a `backend/` slice section whose `pytest tests` line also collects
-# `tests/orchestrator/` once that slice exists. If this file conflicts at merge
-# time, keep PR #6's version and ensure `python -m pytest tests/orchestrator`
-# is part of its test gate.
+# Verifies all Python slices in the NEXUS AGENT OS repository:
+#   style   — ruff check + ruff format --check (orchestrator, backend, integrations, tests)
+#   types   — mypy strict (orchestrator, backend, integrations)
+#   tests   — pytest (tests/orchestrator + tests/acceptance, including Alembic reversibility)
 #
 # Usage:
 #   scripts/check.sh            # style + types + tests
@@ -28,8 +19,15 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-PYTHON="${PYTHON:-python3}"
-if [[ -x ".venv/bin/python" ]]; then PYTHON="$REPO_ROOT/.venv/bin/python"; fi
+if [[ -z "${PYTHON:-}" ]]; then
+  if [[ -x ".venv/bin/python" ]]; then
+    PYTHON="$REPO_ROOT/.venv/bin/python"
+  elif command -v python >/dev/null 2>&1; then
+    PYTHON="python"
+  else
+    PYTHON="python3"
+  fi
+fi
 
 MODE="${1:-all}"
 case "$MODE" in
@@ -43,20 +41,33 @@ esac
 run() {
   local label="$1"; shift
   echo "── ${label} ─────────────────────────────────────────────"
-  "$PYTHON" -m "$@"
+  local tmp_log
+  tmp_log="$(mktemp)"
+  if ! "$PYTHON" -m "$@" >"$tmp_log" 2>&1; then
+    cat "$tmp_log"
+    if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+      local summary
+      summary="$(tail -n 25 "$tmp_log" | tr '\n' ' ' | cut -c1-800)"
+      echo "::error title=${label} failed::${summary}"
+    fi
+    rm -f "$tmp_log"
+    exit 1
+  fi
+  cat "$tmp_log"
+  rm -f "$tmp_log"
 }
 
 if [[ "$MODE" == "all" || "$MODE" == "style" ]]; then
-  run "ruff check (orchestrator, tests/orchestrator)" ruff check orchestrator tests/orchestrator
-  run "ruff format --check (orchestrator, tests/orchestrator)" ruff format --check orchestrator tests/orchestrator
+  run "ruff check (orchestrator, backend, integrations, tests)" ruff check orchestrator backend integrations tests
+  run "ruff format --check (orchestrator, backend, integrations, tests)" ruff format --check orchestrator backend integrations tests
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
-  run "mypy strict (orchestrator)" mypy orchestrator
+  run "mypy strict (orchestrator, backend, integrations)" mypy orchestrator backend integrations
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  run "pytest (tests/orchestrator)" pytest tests/orchestrator -q
+  run "pytest (orchestrator + full-flow acceptance + spec conformance)" pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py -q
 fi
 
 echo "CHECK PASSED"

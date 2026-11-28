@@ -33,11 +33,17 @@ on:
       - "docs/**"
       - "tests/ci/**"
       - "tests/e2e/**"
+      - "tests/orchestrator/**"
+      - "tests/acceptance/**"
       - "frontend/**"
       - "backend/**"
+      - "orchestrator/**"
+      - "integrations/**"
+      - "docs/**"
       - "package.json"
       - "package-lock.json"
       - "playwright.config.ts"
+      - "vite.config.ts"
       - "tsconfig.json"
       - "pyproject.toml"
       - "scripts/**"
@@ -47,11 +53,17 @@ on:
       - "docs/**"
       - "tests/ci/**"
       - "tests/e2e/**"
+      - "tests/orchestrator/**"
+      - "tests/acceptance/**"
       - "frontend/**"
       - "backend/**"
+      - "orchestrator/**"
+      - "integrations/**"
+      - "docs/**"
       - "package.json"
       - "package-lock.json"
       - "playwright.config.ts"
+      - "vite.config.ts"
       - "tsconfig.json"
       - "pyproject.toml"
       - "scripts/**"
@@ -105,6 +117,12 @@ jobs:
       - name: Type check
         if: ${{ hashFiles('tsconfig.json') != '' }}
         run: npx tsc --noEmit
+      - name: Frontend unit and contract tests
+        if: ${{ hashFiles('tsconfig.json') != '' }}
+        run: npm test
+      - name: Production frontend build
+        if: ${{ hashFiles('tsconfig.json') != '' }}
+        run: npm run build
 
   # The project check script (docs/SPEC.md §9): ruff + mypy + pytest + Alembic.
   # Runs once the backend slice that provides scripts/check.sh is present.

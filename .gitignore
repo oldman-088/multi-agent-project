@@ -13,3 +13,11 @@ dist/
 # Frontend build output and logs
 frontend/dist/
 *.log
+*.db
+*.db-wal
+*.db-shm
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+playwright-report/
+test-results/

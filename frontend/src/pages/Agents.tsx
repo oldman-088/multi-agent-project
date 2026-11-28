@@ -1,23 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   apiClient,
   ApiError,
   type Agent,
   type AgentRuntime,
 } from '../api/client';
+import { useUiPreferences } from '../i18n/context';
 
 type Status = 'loading' | 'ready' | 'error';
 
 const RUNTIMES: AgentRuntime[] = ['native', 'langgraph', 'software_team'];
 
 /**
- * AgentsPage — list and create agents.
- *
- * All data access goes through `apiClient` (docs/API.md): the list is read
- * with `listAgents`, creation with `createAgent`, removal with `deleteAgent`.
- * The page performs no network requests of its own.
+ * AgentsPage — list, create, and delete agents through `apiClient` (docs/API.md).
  */
 export function AgentsPage() {
+  const { t } = useUiPreferences();
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [loadError, setLoadError] = useState<string>('');
@@ -75,28 +74,36 @@ export function AgentsPage() {
     [name, goal, runtime, creating],
   );
 
-  const handleDelete = useCallback(
-    async (id: string) => {
-      setFormError('');
-      try {
-        await apiClient.deleteAgent(id);
-        setAgents((prev) => prev.filter((agent) => agent.id !== id));
-      } catch (error) {
-        setFormError(
-          error instanceof ApiError ? error.message : 'Failed to delete agent',
-        );
-      }
-    },
-    [],
-  );
+  const handleDelete = useCallback(async (id: string) => {
+    setFormError('');
+    try {
+      await apiClient.deleteAgent(id);
+      setAgents((prev) => prev.filter((agent) => agent.id !== id));
+    } catch (error) {
+      setFormError(
+        error instanceof ApiError ? error.message : 'Failed to delete agent',
+      );
+    }
+  }, []);
 
   return (
     <section data-testid="agents-page" className="page">
-      <h1 data-testid="agents-heading">Agents</h1>
+      <div className="row-item">
+        <h1 data-testid="agents-heading">{t('agentsHeading')}</h1>
+        <button
+          type="button"
+          className="btn-secondary"
+          data-testid="create-agent-button"
+          onClick={() => nameInputRef.current?.focus()}
+        >
+          {t('createAgentButton')}
+        </button>
+      </div>
 
-      <form onSubmit={handleCreate} data-testid="agent-form" className="agent-form">
-        <label htmlFor="agent-name-input">Name</label>
+      <form onSubmit={handleCreate} data-testid="agent-form" className="agent-form card">
+        <label htmlFor="agent-name-input">{t('agentNameLabel')}</label>
         <input
+          ref={nameInputRef}
           id="agent-name-input"
           data-testid="agent-name-input"
           value={name}
@@ -104,7 +111,7 @@ export function AgentsPage() {
           onChange={(event) => setName(event.target.value)}
         />
 
-        <label htmlFor="agent-goal-input">Goal</label>
+        <label htmlFor="agent-goal-input">{t('agentGoalLabel')}</label>
         <input
           id="agent-goal-input"
           data-testid="agent-goal-input"
@@ -113,9 +120,10 @@ export function AgentsPage() {
           onChange={(event) => setGoal(event.target.value)}
         />
 
-        <label htmlFor="agent-runtime-select">Runtime</label>
+        <label htmlFor="agent-runtime-select">{t('agentRuntimeLabel')}</label>
         <select
           id="agent-runtime-select"
+          dir="ltr"
           data-testid="agent-runtime-select"
           value={runtime}
           disabled={creating}
@@ -129,7 +137,7 @@ export function AgentsPage() {
         </select>
 
         <button type="submit" data-testid="save-agent-button" disabled={creating}>
-          {creating ? 'Saving…' : 'Save agent'}
+          {creating ? t('savingButton') : t('saveAgentButton')}
         </button>
 
         {formError && (
@@ -157,12 +165,20 @@ export function AgentsPage() {
           ) : (
             <ul data-testid="agents-list" className="agents-list">
               {agents.map((agent) => (
-                <li key={agent.id} data-testid="agent-row" data-agent-id={agent.id}>
+                <li
+                  key={agent.id}
+                  data-testid="agent-row"
+                  data-agent-id={agent.id}
+                  className="row-item"
+                >
                   <span data-testid="agent-row-name">{agent.name}</span>
                   <span data-testid="agent-row-goal">{agent.goal}</span>
-                  <span data-testid="agent-row-runtime">{agent.runtime}</span>
+                  <span data-testid="agent-row-runtime" className="ltr-island" dir="ltr">
+                    {agent.runtime}
+                  </span>
                   <button
                     type="button"
+                    className="btn-danger"
                     data-testid="delete-agent-button"
                     onClick={() => void handleDelete(agent.id)}
                   >
