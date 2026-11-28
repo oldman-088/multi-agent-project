@@ -11,17 +11,35 @@
 
 ## Conventions
 
-- Base path: `/api`.
+- Base path: `/api` (and `/ws/runs/{id}` for live run event replay/streaming).
 - JSON request and response bodies (`Content-Type: application/json`).
+- Authentication: every non-public endpoint requires a valid session (`nexus_session`
+  HttpOnly cookie or `Authorization: Bearer <token>`). Unauthenticated requests
+  receive `401 Unauthorized`; insufficient role permissions receive `403 Forbidden`.
 - Success: `2xx`. Errors return `{ "detail": string }` with a `4xx`/`5xx` status.
 - Timestamps are ISO-8601 UTC strings.
-- List endpoints return a JSON array (no envelope). The client owns the shape
-  below; there is no separate OpenAPI client generated in this slice.
+- List endpoints return a JSON array (no envelope).
 
 ## Type definitions
 
 ```ts
 type AgentRuntime = "native" | "langgraph" | "software_team";
+
+interface AuthStatus {
+  initialized: boolean;
+}
+
+interface AuthUser {
+  id: string;
+  email: string;
+  role: "owner" | "admin" | "member" | "viewer";
+  organization_id: string;
+}
+
+interface AuthSessionResponse {
+  token: string;
+  user: AuthUser;
+}
 
 interface Agent {
   id: string;
@@ -29,6 +47,10 @@ interface Agent {
   goal: string;
   description?: string;
   runtime: AgentRuntime;
+  connection_id?: string | null;
+  current_version?: number;
+  autonomy_level?: number | null;
+  enabled?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -38,6 +60,18 @@ interface AgentVersion {
   agent_id: string;
   version: number;
   config: Record<string, unknown>;
+  created_at: string;
+}
+
+interface BrowserDevice {
+  id: string;
+  name: string;
+  userscript_version: string;
+  state: string;
+  revoked: boolean;
+  session_id?: string | null;
+  connection_id?: string | null;
+  last_seen_at: string;
   created_at: string;
 }
 
@@ -53,14 +87,24 @@ interface Message {
   conversation_id: string;
   role: "user" | "assistant" | "tool";
   content: string;
+  run_id?: string;
+  run_status?: string;
+  tool_name?: string;
+  pending_approval_id?: string | null;
   created_at: string;
 }
 
 interface Run {
   id: string;
   agent_id: string;
+  agent_version_id?: string | null;
+  conversation_id?: string | null;
   status: string;
+  autonomy_level?: number;
+  output_text?: string | null;
+  error_message?: string | null;
   created_at: string;
+  updated_at?: string;
 }
 
 interface RunEvent {
@@ -71,72 +115,61 @@ interface RunEvent {
   payload: Record<string, unknown>;
   created_at: string;
 }
+
+interface Approval {
+  id: string;
+  run_id: string;
+  agent_id: string;
+  tool_name: string;
+  action_type: string;
+  arguments: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected";
+  decided_by?: string | null;
+  reason?: string | null;
+  decided_at?: string | null;
+  created_at: string;
+}
 ```
 
 ## Endpoints
 
 The table below is the machine-readable index. `frontend/src/api/client.ts`
-exports `API_ENDPOINTS`, and a test asserts the two are identical, so the
-contract and the implementation can never drift apart.
+exports `API_ENDPOINTS`, and `frontend/src/api/client-contract.test.ts` asserts
+the two are identical, so the contract and the implementation can never drift apart.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | /api/agents | List all agents. |
-| POST | /api/agents | Create an agent. |
+| GET | /api/health | Public service, database, and bridge health probe. |
+| GET | /api/auth/status | Public check indicating whether initial owner setup is complete. |
+| POST | /api/auth/setup | First-run creation of the local owner account and organization. |
+| POST | /api/auth/login | Authenticate with email and password and issue a session cookie/token. |
+| POST | /api/auth/logout | Revoke the active session and clear the session cookie. |
+| GET | /api/auth/me | Return the authenticated principal and organization role. |
+| GET | /api/agents | List all agents in the caller's organization. |
+| POST | /api/agents | Create an agent and its initial immutable version. |
 | GET | /api/agents/{id} | Fetch one agent by id. |
-| PATCH | /api/agents/{id} | Update an agent. |
+| PATCH | /api/agents/{id} | Update an agent and record a new immutable version. |
 | DELETE | /api/agents/{id} | Delete an agent. Returns `204 No Content`. |
 | GET | /api/agents/{id}/versions | List the immutable versions of an agent. |
-| GET | /api/conversations | List all conversations. |
+| GET | /api/connections | List provider connections in the caller's organization. |
+| POST | /api/connections | Create a local, browser-session, or API connection. |
+| GET | /api/connections/browser/devices | List paired browser devices and tab states. |
+| POST | /api/connections/browser/pair/start | Issue a short-lived one-time pairing code from the bridge. |
+| POST | /api/connections/browser/pair/complete | Pair a browser device using a valid one-time code. |
+| POST | /api/connections/browser/devices/{id}/revoke | Immediately revoke a paired browser device credential. |
+| GET | /api/conversations | List all conversations in the caller's organization. |
 | POST | /api/conversations | Create a conversation for an agent. |
 | GET | /api/conversations/{id}/messages | List the messages of a conversation, oldest first. |
-| POST | /api/conversations/{id}/messages | Send a user message; returns the stored user message. |
+| POST | /api/conversations/{id}/messages | Send a user message and execute the assigned agent run. |
 | GET | /api/runs | List runs (newest first). |
-| GET | /api/runs/{id}/events | List a run's events ordered by `sequence`. |
-
-### Agent details
-
-#### `GET /api/agents`
-Returns `Agent[]`.
-
-#### `POST /api/agents`
-Body: `{ "name": string, "goal": string, "description"?: string, "runtime": AgentRuntime }`
-Returns the created `Agent` (`201`).
-
-#### `GET /api/agents/{id}`
-Returns `Agent`.
-
-#### `PATCH /api/agents/{id}`
-Body: a partial agent (`name`, `goal`, `description`, `runtime`).
-Returns the updated `Agent`.
-
-#### `DELETE /api/agents/{id}`
-Returns `204` with no body.
-
-#### `GET /api/agents/{id}/versions`
-Returns `AgentVersion[]` ordered by `version` ascending.
-
-### Conversation and chat details
-
-#### `GET /api/conversations`
-Returns `Conversation[]`.
-
-#### `POST /api/conversations`
-Body: `{ "agent_id": string, "title": string }`
-Returns the created `Conversation` (`201`).
-
-#### `GET /api/conversations/{id}/messages`
-Returns `Message[]`, oldest first.
-
-#### `POST /api/conversations/{id}/messages`
-Body: `{ "content": string }`
-Returns the stored user `Message` (`201`). The assistant reply is streamed
-over `/ws` and persisted by the backend; this endpoint records the request.
-
-### Run details
-
-#### `GET /api/runs`
-Returns `Run[]`, newest first.
-
-#### `GET /api/runs/{id}/events`
-Returns `RunEvent[]` ordered by `sequence` ascending.
+| POST | /api/runs | Start an agent run directly. |
+| GET | /api/runs/{id} | Fetch a single run by id. |
+| GET | /api/runs/{id}/events | List a run's events ordered by `sequence` ascending. |
+| POST | /api/runs/{id}/cancel | Cancel an active or paused run. |
+| POST | /api/runs/{id}/resume | Clear user-wait state and resume a paused run from checkpoint. |
+| GET | /api/approvals | List tool/action approval requests (newest first). |
+| GET | /api/approvals/{id} | Fetch a single approval request by id. |
+| POST | /api/approvals/{id}/decide | Approve or reject a pending approval and resume its run. |
+| GET | /api/system/emergency-stop | Read the global kill-switch state. |
+| POST | /api/system/emergency-stop | Engage the global kill switch and cancel active runs. |
+| POST | /api/system/emergency-stop/clear | Clear the global kill switch (`owner` or `admin`). |

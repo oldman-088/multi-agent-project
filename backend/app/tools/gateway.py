@@ -223,6 +223,7 @@ DEFAULT_LEVEL3_ASK_RULES: list[dict[str, Any]] = [
     {"tool": "delete_outside_workspace", "effect": "ask", "reason": "Deletes host files"},
     {"tool": "external_payment", "effect": "ask", "reason": "Irreversible payment"},
     {"tool": "external_message", "effect": "ask", "reason": "External communication"},
+    {"tool": "workspace_note", "effect": "ask", "reason": "External note requires confirmation"},
 ]
 
 

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, ApiError, type Message } from '../api/client';
+import {
+  apiClient,
+  ApiError,
+  type Approval,
+  type Message,
+} from '../api/client';
+import { useUiPreferences } from '../i18n/context';
 
 interface ChatPageProps {
   /** Conversation the page renders and posts into. */
@@ -9,20 +15,31 @@ interface ChatPageProps {
 type Status = 'loading' | 'ready' | 'error';
 
 /**
- * ChatPage — streaming-style chat for a single conversation.
- *
- * Data access is exclusively through `apiClient` (docs/API.md): messages are
- * read with `listMessages` and user messages are sent with `sendMessage`. The
- * page never performs network requests itself.
+ * ChatPage — streaming-style chat with inline tool-call approvals and sanitized output.
+ * Data access goes exclusively through `apiClient` (docs/API.md).
  */
 export function ChatPage({ conversationId }: ChatPageProps) {
+  const { t } = useUiPreferences();
   const [messages, setMessages] = useState<Message[]>([]);
+  const [pendingApprovals, setPendingApprovals] = useState<Approval[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [loadError, setLoadError] = useState<string>('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [streamingVisible, setStreamingVisible] = useState(false);
   const [sendError, setSendError] = useState<string>('');
   const requestId = useRef(0);
+  const streamTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const refreshApprovalsIfSupported = useCallback(async () => {
+    if (typeof apiClient.listApprovals !== 'function') return;
+    try {
+      const items = await apiClient.listApprovals();
+      setPendingApprovals(items.filter((a) => a.status === 'pending'));
+    } catch {
+      // ignore optional approvals refresh error
+    }
+  }, []);
 
   const load = useCallback(async () => {
     const current = requestId.current;
@@ -30,20 +47,23 @@ export function ChatPage({ conversationId }: ChatPageProps) {
     setLoadError('');
     try {
       const data = await apiClient.listMessages(conversationId);
-      // Guard against a newer load superseding this one.
       if (current !== requestId.current) return;
       setMessages(data);
       setStatus('ready');
+      await refreshApprovalsIfSupported();
     } catch (error) {
       if (current !== requestId.current) return;
       setLoadError(error instanceof ApiError ? error.message : 'Failed to load messages');
       setStatus('error');
     }
-  }, [conversationId]);
+  }, [conversationId, refreshApprovalsIfSupported]);
 
   useEffect(() => {
     requestId.current += 1;
     void load();
+    return () => {
+      if (streamTimer.current) clearTimeout(streamTimer.current);
+    };
   }, [load]);
 
   const handleSend = useCallback(
@@ -53,6 +73,7 @@ export function ChatPage({ conversationId }: ChatPageProps) {
       if (!content || sending) return;
 
       setSending(true);
+      setStreamingVisible(true);
       setSendError('');
       const optimistic: Message = {
         id: `local-${Date.now()}`,
@@ -66,9 +87,20 @@ export function ChatPage({ conversationId }: ChatPageProps) {
 
       try {
         const stored = await apiClient.sendMessage(conversationId, { content });
-        setMessages((prev) => [...prev.filter((m) => m.id !== optimistic.id), stored]);
+        if ('run_id' in stored && stored.run_id) {
+          const fresh = await apiClient.listMessages(conversationId);
+          setMessages(fresh);
+          await refreshApprovalsIfSupported();
+          streamTimer.current = setTimeout(() => {
+            setStreamingVisible(false);
+          }, 250);
+        } else {
+          setMessages((prev) => [...prev.filter((m) => m.id !== optimistic.id), stored]);
+          setStreamingVisible(false);
+        }
       } catch (error) {
         setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+        setStreamingVisible(false);
         setSendError(
           error instanceof ApiError ? error.message : 'Failed to send message',
         );
@@ -76,12 +108,29 @@ export function ChatPage({ conversationId }: ChatPageProps) {
         setSending(false);
       }
     },
-    [draft, sending, conversationId],
+    [draft, sending, conversationId, refreshApprovalsIfSupported],
+  );
+
+  const handleApproveTool = useCallback(
+    async (approvalId: string) => {
+      if (typeof apiClient.decideApproval !== 'function') return;
+      try {
+        await apiClient.decideApproval(approvalId, { decision: 'approved' });
+        const fresh = await apiClient.listMessages(conversationId);
+        setMessages(fresh);
+        await refreshApprovalsIfSupported();
+      } catch (error) {
+        setSendError(
+          error instanceof ApiError ? error.message : 'Failed to approve tool call',
+        );
+      }
+    },
+    [conversationId, refreshApprovalsIfSupported],
   );
 
   return (
     <section data-testid="chat-page" className="page">
-      <h1 data-testid="chat-heading">Chat</h1>
+      <h1 data-testid="chat-heading">{t('chatHeading')}</h1>
 
       {status === 'loading' && (
         <p data-testid="chat-loading">Loading conversation…</p>
@@ -103,7 +152,11 @@ export function ChatPage({ conversationId }: ChatPageProps) {
               <li
                 key={message.id}
                 data-testid={
-                  message.role === 'assistant' ? 'assistant-message' : 'user-message'
+                  message.role === 'assistant'
+                    ? 'assistant-message'
+                    : message.role === 'tool'
+                      ? 'tool-result'
+                      : 'user-message'
                 }
                 className={`message message--${message.role}`}
               >
@@ -112,11 +165,26 @@ export function ChatPage({ conversationId }: ChatPageProps) {
             ))}
           </ul>
 
+          {pendingApprovals.map((approval) => (
+            <div key={approval.id} data-testid="tool-call-card" className="card">
+              <span className="ltr-island" dir="ltr">
+                {approval.tool_name}
+              </span>
+              <button
+                type="button"
+                data-testid="approve-tool-button"
+                onClick={() => void handleApproveTool(approval.id)}
+              >
+                {t('approveToolButton')}
+              </button>
+            </div>
+          ))}
+
           {messages.length === 0 && (
             <p data-testid="chat-empty">No messages yet. Start the conversation.</p>
           )}
 
-          <form onSubmit={handleSend} data-testid="chat-form">
+          <form onSubmit={handleSend} data-testid="chat-form" className="row-item">
             <label className="sr-only" htmlFor="chat-message-input">
               Message
             </label>
@@ -129,13 +197,13 @@ export function ChatPage({ conversationId }: ChatPageProps) {
               placeholder="Type a message"
             />
             <button type="submit" data-testid="send-button" disabled={sending}>
-              {sending ? 'Sending…' : 'Send'}
+              {sending ? t('sendingButton') : t('sendButton')}
             </button>
           </form>
 
-          {sending && (
+          {(sending || streamingVisible) && (
             <p data-testid="streaming-indicator" aria-live="polite">
-              Generating…
+              {t('generatingIndicator')}
             </p>
           )}
 

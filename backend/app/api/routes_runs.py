@@ -144,10 +144,10 @@ async def _resolve_or_create_conversation(
         await session.commit()
         return conv
 
-    conv = await session.get(Conversation, conversation_id)
-    if conv is None or conv.organization_id != organization_id:
+    found = await session.get(Conversation, conversation_id)
+    if found is None or found.organization_id != organization_id:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    return conv
+    return found
 
 
 @router.get("/api/conversations")
