@@ -9,3 +9,7 @@ __pycache__/
 build/
 dist/
 .eggs/
+
+# Frontend build output and logs
+frontend/dist/
+*.log
