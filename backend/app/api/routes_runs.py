@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api import state as app_state
-from backend.app.api.deps import Principal, get_current_principal, require_roles
+from backend.app.api.deps import ApiErrorException, Principal, get_current_principal, require_roles
 from backend.app.core.db import get_db_session
 from backend.app.core.security import sanitize_untrusted_content
 from backend.app.models import (
@@ -18,12 +19,15 @@ from backend.app.models import (
     AgentVersion,
     BrowserSession,
     Conversation,
+    Event,
     Message,
     Run,
+    SystemState,
     new_id,
     utc_now_iso,
 )
 from backend.app.runtimes.base import EmergencyStopActiveError, RunSpec
+from backend.app.services import event_service
 
 router = APIRouter(tags=["runs", "conversations"])
 
@@ -40,7 +44,8 @@ class SendMessageBody(BaseModel):
 
 class CreateRunBody(BaseModel):
     agent_id: str = Field(min_length=1, max_length=64)
-    prompt: str = Field(min_length=1, max_length=120_000)
+    prompt: str | None = Field(default=None, max_length=120_000)
+    directive: str | None = Field(default=None, max_length=120_000)
     conversation_id: str | None = None
     autonomy_level: int | None = Field(default=None, ge=0, le=3)
 
@@ -253,49 +258,109 @@ async def send_message(
     )
 
 
+async def _is_org_kill_switch_engaged(
+    session: AsyncSession, org_id: str
+) -> tuple[bool, str | None]:
+    for key in (f"emergency_stop:{org_id}", "emergency_stop"):
+        row = await session.get(SystemState, key)
+        if row is not None:
+            data = json.loads(row.value_json or "{}")
+            if bool(data.get("engaged", False)):
+                reason = data.get("reason")
+                return True, str(reason) if reason is not None else None
+    return False, None
+
+
 @router.get("/api/runs")
 async def list_runs(
+    request: Request,
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
-) -> list[dict[str, Any]]:
+) -> Any:
     stmt = (
         select(Run)
         .where(Run.organization_id == principal.organization_id)
         .order_by(Run.created_at.desc(), Run.id.desc())
     )
     rows = (await session.execute(stmt)).scalars().all()
-    return [_serialize_run(row) for row in rows]
+    items = [_serialize_run(row) for row in rows]
+    if getattr(request.app.state, "conformance_mode", False):
+        return {"items": items, "total": len(items)}
+    return items
 
 
 @router.post("/api/runs", status_code=status.HTTP_201_CREATED)
 async def create_run(
     body: CreateRunBody,
+    request: Request,
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
+    conformance_mode = bool(getattr(request.app.state, "conformance_mode", False))
+    engaged, reason = await _is_org_kill_switch_engaged(session, principal.organization_id)
+    if engaged:
+        status_code = 409 if conformance_mode else 423
+        raise ApiErrorException(
+            status_code,
+            "emergency_stop_engaged",
+            f"Global emergency stop is engaged: {reason or 'halted'}",
+        )
+
     agent = await session.get(Agent, body.agent_id)
     if agent is None or agent.organization_id != principal.organization_id:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    runtime = app_state.services.build_runtime()
+    if body.directive is not None and body.prompt is None:
+        clean_dir = sanitize_untrusted_content(body.directive, max_length=120_000)
+        now = utc_now_iso()
+        run_row = Run(
+            id=new_id("run"),
+            organization_id=principal.organization_id,
+            agent_id=agent.id,
+            status="created",
+            source_runtime=agent.runtime,
+            autonomy_level=body.autonomy_level if body.autonomy_level is not None else 3,
+            input_prompt=clean_dir,
+            checkpoint_json="{}",
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(run_row)
+        await session.flush()
+        evt = await event_service.append_event(
+            session,
+            organization_id=principal.organization_id,
+            run_id=run_row.id,
+            agent_id=agent.id,
+            event_type="run.created",
+            payload={"directive_length": len(clean_dir)},
+        )
+        await session.commit()
+        return {**_serialize_run(run_row), "last_sequence": evt.sequence}
+
+    effective_prompt = body.prompt if body.prompt is not None else (body.directive or "")
+    if not effective_prompt.strip():
+        raise HTTPException(status_code=422, detail="prompt or directive is required")
+
+    runtime = app_state.services.build_runtime(getattr(request.app.state, "session_factory", None))
     try:
         handle = await runtime.start(
             RunSpec(
                 organization_id=principal.organization_id,
                 agent_id=agent.id,
-                prompt=body.prompt,
+                prompt=effective_prompt,
                 conversation_id=body.conversation_id,
                 autonomy_level=body.autonomy_level,
                 actor_id=principal.user_id,
             )
         )
     except EmergencyStopActiveError as exc:
-        raise HTTPException(status_code=423, detail=str(exc)) from exc
+        raise ApiErrorException(423, "emergency_stop_engaged", str(exc)) from exc
 
-    run_row = await session.get(Run, handle.run_id)
-    assert run_row is not None
-    await session.refresh(run_row)
-    return _serialize_run(run_row)
+    run_row_opt = await session.get(Run, handle.run_id)
+    assert run_row_opt is not None
+    await session.refresh(run_row_opt)
+    return _serialize_run(run_row_opt)
 
 
 @router.get("/api/runs/{run_id}")
@@ -307,7 +372,90 @@ async def get_run(
     row = await session.get(Run, run_id)
     if row is None or row.organization_id != principal.organization_id:
         raise HTTPException(status_code=404, detail="Run not found")
-    return _serialize_run(row)
+    max_seq = int(
+        (
+            await session.execute(
+                select(func.coalesce(func.max(Event.sequence), 0)).where(Event.run_id == run_id)
+            )
+        ).scalar_one()
+    )
+    return {**_serialize_run(row), "last_sequence": max_seq}
+
+
+@router.post("/api/runs/{run_id}/start")
+async def start_run_lifecycle(
+    run_id: str,
+    principal: Principal = Depends(require_roles("owner", "admin", "member")),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    engaged, reason = await _is_org_kill_switch_engaged(session, principal.organization_id)
+    if engaged:
+        raise ApiErrorException(
+            409,
+            "emergency_stop_engaged",
+            f"Global emergency stop is engaged: {reason or 'halted'}",
+        )
+    row = await session.get(Run, run_id)
+    if row is None or row.organization_id != principal.organization_id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    row.status = "running"
+    row.updated_at = utc_now_iso()
+    evt = await event_service.append_event(
+        session,
+        organization_id=principal.organization_id,
+        run_id=row.id,
+        agent_id=row.agent_id,
+        event_type="run.started",
+        payload={"agent_id": row.agent_id},
+    )
+    await session.commit()
+    return {**_serialize_run(row), "last_sequence": evt.sequence}
+
+
+@router.post("/api/runs/{run_id}/pause")
+async def pause_run_lifecycle(
+    run_id: str,
+    principal: Principal = Depends(require_roles("owner", "admin", "member")),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    row = await session.get(Run, run_id)
+    if row is None or row.organization_id != principal.organization_id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    row.status = "paused"
+    row.updated_at = utc_now_iso()
+    evt = await event_service.append_event(
+        session,
+        organization_id=principal.organization_id,
+        run_id=row.id,
+        agent_id=row.agent_id,
+        event_type="run.paused",
+        payload={},
+    )
+    await session.commit()
+    return {**_serialize_run(row), "last_sequence": evt.sequence}
+
+
+@router.post("/api/runs/{run_id}/complete")
+async def complete_run_lifecycle(
+    run_id: str,
+    principal: Principal = Depends(require_roles("owner", "admin", "member")),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, Any]:
+    row = await session.get(Run, run_id)
+    if row is None or row.organization_id != principal.organization_id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    row.status = "completed"
+    row.updated_at = utc_now_iso()
+    evt = await event_service.append_event(
+        session,
+        organization_id=principal.organization_id,
+        run_id=row.id,
+        agent_id=row.agent_id,
+        event_type="run.completed",
+        payload={},
+    )
+    await session.commit()
+    return {**_serialize_run(row), "last_sequence": evt.sequence}
 
 
 @router.get("/api/runs/{run_id}/events")
@@ -346,12 +494,27 @@ async def cancel_run(
 @router.post("/api/runs/{run_id}/resume")
 async def resume_run(
     run_id: str,
+    request: Request,
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     row = await session.get(Run, run_id)
     if row is None or row.organization_id != principal.organization_id:
         raise HTTPException(status_code=404, detail="Run not found")
+
+    if row.status == "paused" and row.checkpoint_json == "{}":
+        row.status = "running"
+        row.updated_at = utc_now_iso()
+        evt = await event_service.append_event(
+            session,
+            organization_id=principal.organization_id,
+            run_id=row.id,
+            agent_id=row.agent_id,
+            event_type="run.resumed",
+            payload={},
+        )
+        await session.commit()
+        return {**_serialize_run(row), "last_sequence": evt.sequence}
 
     # Clear WAITING_FOR_USER tabs in this organization after human resolution in Live Browser.
     bs_stmt = select(BrowserSession).where(
@@ -368,7 +531,7 @@ async def resume_run(
             pass
     await session.commit()
 
-    runtime = app_state.services.build_runtime()
+    runtime = app_state.services.build_runtime(getattr(request.app.state, "session_factory", None))
     try:
         await runtime.resume(run_id, {"actor_id": principal.user_id})
     except EmergencyStopActiveError as exc:

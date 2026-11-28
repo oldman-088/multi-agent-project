@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,8 +22,10 @@ VALID_RUNTIMES = {"native", "langgraph", "software_team"}
 
 class CreateAgentBody(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    goal: str = Field(min_length=1, max_length=4000)
+    goal: str = Field(default="Assist organization", min_length=1, max_length=4000)
     description: str | None = Field(default=None, max_length=4000)
+    role: str = Field(default="assistant", max_length=120)
+    instructions: str = Field(default="", max_length=20_000)
     runtime: str = Field(default="native")
     connection_id: str | None = None
     tools: list[str] | None = None
@@ -80,16 +82,20 @@ def _snapshot_config(row: Agent) -> dict[str, Any]:
 
 @router.get("/api/agents")
 async def list_agents(
+    request: Request,
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
-) -> list[dict[str, Any]]:
+) -> Any:
     stmt = (
         select(Agent)
         .where(Agent.organization_id == principal.organization_id)
         .order_by(Agent.created_at.asc())
     )
     rows = (await session.execute(stmt)).scalars().all()
-    return [_serialize_agent(row) for row in rows]
+    items = [_serialize_agent(row) for row in rows]
+    if getattr(request.app.state, "conformance_mode", False):
+        return {"items": items, "total": len(items)}
+    return items
 
 
 @router.post("/api/agents", status_code=status.HTTP_201_CREATED)

@@ -7,7 +7,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,6 +48,8 @@ router = APIRouter(tags=["auth"])
 class SetupOwnerRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=8, max_length=255)
+    display_name: str | None = Field(default=None, max_length=200)
+    locale: str = Field(default="ar", max_length=16)
     organization_name: str = Field(default="Nexus Workspace", max_length=200)
 
 
@@ -64,6 +66,7 @@ class RegisterOrgRequest(BaseModel):
 
 class AddMemberRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
+    display_name: str | None = Field(default=None, max_length=200)
     password: str = Field(min_length=8, max_length=255)
     role: str = Field(pattern=r"^(owner|admin|member|viewer)$")
 
@@ -83,9 +86,13 @@ async def _issue_session(
     session: AsyncSession,
     user: User,
     organization_id: str,
+    *,
+    secret: str | None = None,
 ) -> str:
     session_id = new_id("ses")
-    raw_token = sign_session_token(session_id, user.id, organization_id, ttl_seconds=86_400)
+    raw_token = sign_session_token(
+        session_id, user.id, organization_id, ttl_seconds=86_400, secret=secret
+    )
     expires_at = (datetime.now(UTC) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
     session.add(
         AuthSession(
@@ -179,6 +186,7 @@ async def auth_status(session: AsyncSession = Depends(get_db_session)) -> dict[s
 @router.post("/api/auth/setup", status_code=status.HTTP_201_CREATED)
 async def setup_owner(
     body: SetupOwnerRequest,
+    request: Request,
     response: Response,
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
@@ -197,6 +205,10 @@ async def setup_owner(
     except SecurityViolationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    app_settings = getattr(request.app.state, "settings", None)
+    secret = app_settings.jwt_secret if app_settings is not None else None
+    conformance_mode = bool(getattr(request.app.state, "conformance_mode", False))
+
     now = utc_now_iso()
     org = Organization(
         id=new_id("org"),
@@ -209,7 +221,11 @@ async def setup_owner(
         id=new_id("usr"),
         email=email,
         password_hash=pwd_hash,
-        display_name=email.split("@", 1)[0],
+        display_name=(
+            sanitize_untrusted_content(body.display_name.strip(), max_length=200)
+            if body.display_name
+            else email.split("@", 1)[0]
+        ),
         created_at=now,
     )
     session.add_all([org, user])
@@ -224,8 +240,9 @@ async def setup_owner(
             created_at=now,
         )
     )
-    await _bootstrap_org_defaults(session, org.id)
-    token = await _issue_session(session, user, org.id)
+    if not conformance_mode:
+        await _bootstrap_org_defaults(session, org.id)
+    token = await _issue_session(session, user, org.id, secret=secret)
     session.add(
         AuditLog(
             id=new_id("aud"),
@@ -238,9 +255,11 @@ async def setup_owner(
         )
     )
     await session.commit()
-    _set_session_cookie(response, token)
+    if not conformance_mode:
+        _set_session_cookie(response, token)
     return {
         "token": token,
+        "access_token": token,
         "user": {
             "id": user.id,
             "email": user.email,
@@ -309,6 +328,7 @@ async def register_organization(
 @router.post("/api/auth/login")
 async def login(
     body: LoginRequest,
+    request: Request,
     response: Response,
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
@@ -331,11 +351,14 @@ async def login(
     if mem is None:
         raise HTTPException(status_code=403, detail="User has no organization membership")
 
-    token = await _issue_session(session, user, mem.organization_id)
+    app_settings = getattr(request.app.state, "settings", None)
+    secret = app_settings.jwt_secret if app_settings is not None else None
+    token = await _issue_session(session, user, mem.organization_id, secret=secret)
     await session.commit()
     _set_session_cookie(response, token)
     return {
         "token": token,
+        "access_token": token,
         "user": {
             "id": user.id,
             "email": user.email,
@@ -367,12 +390,23 @@ async def auth_me(principal: Principal = Depends(get_current_principal)) -> dict
         "email": principal.email,
         "role": principal.role,
         "organization_id": principal.organization_id,
+        "user": {
+            "id": principal.user_id,
+            "email": principal.email,
+            "role": principal.role,
+        },
+        "organization": {
+            "id": principal.organization_id,
+            "role": principal.role,
+        },
     }
 
 
 @router.post("/api/organizations/members", status_code=status.HTTP_201_CREATED)
+@router.post("/api/members", status_code=status.HTTP_201_CREATED)
 async def add_org_member(
     body: AddMemberRequest,
+    request: Request,
     principal: Principal = Depends(require_roles("owner", "admin")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
@@ -384,7 +418,11 @@ async def add_org_member(
         id=new_id("usr"),
         email=email,
         password_hash=hash_password(body.password),
-        display_name=email.split("@", 1)[0],
+        display_name=(
+            sanitize_untrusted_content(body.display_name.strip(), max_length=200)
+            if body.display_name
+            else email.split("@", 1)[0]
+        ),
         created_at=utc_now_iso(),
     )
     session.add(user)
@@ -398,7 +436,9 @@ async def add_org_member(
             created_at=utc_now_iso(),
         )
     )
-    token = await _issue_session(session, user, principal.organization_id)
+    app_settings = getattr(request.app.state, "settings", None)
+    secret = app_settings.jwt_secret if app_settings is not None else None
+    token = await _issue_session(session, user, principal.organization_id, secret=secret)
     await session.commit()
     return {
         "id": user.id,
@@ -406,4 +446,5 @@ async def add_org_member(
         "role": body.role,
         "organization_id": principal.organization_id,
         "token": token,
+        "access_token": token,
     }

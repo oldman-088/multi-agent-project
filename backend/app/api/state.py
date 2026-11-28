@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -130,9 +131,12 @@ class AppServices:
             live_http=bool(cfg.get("live_http", False)),
         )
 
-    def build_runtime(self) -> NativeReActRuntime:
+    def build_runtime(
+        self,
+        session_factory: Any = None,
+    ) -> NativeReActRuntime:
         return NativeReActRuntime(
-            session_factory=get_session_factory(),
+            session_factory=session_factory or get_session_factory(),
             connection_resolver=self.resolve_connection,
             tool_gateway=self.tool_gateway,
             event_service=self.event_service,

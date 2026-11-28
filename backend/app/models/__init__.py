@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     ForeignKey,
     Index,
@@ -301,16 +304,44 @@ class Event(Base):
     organization_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
     )
-    run_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    run_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("runs.id", ondelete="CASCADE"), nullable=True
     )
     task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    correlation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    correlation_id: Mapped[str] = mapped_column(
+        String(64), default=lambda: new_id("cor"), nullable=False
+    )
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     event_type: Mapped[str] = mapped_column(String(80), nullable=False)
     source_runtime: Mapped[str] = mapped_column(String(40), default="native", nullable=False)
     payload_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    created_at: Mapped[str] = mapped_column(String(40), default=utc_now_iso, nullable=False)
+
+    @property
+    def payload(self) -> dict[str, Any]:
+        loaded = json.loads(self.payload_json)
+        return loaded if isinstance(loaded, dict) else {}
+
+
+class ToolDefinition(Base):
+    __tablename__ = "tool_definitions"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "slug", name="uq_tool_def_org_slug"),
+        Index("ix_tool_defs_org", "organization_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("tol"))
+    organization_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    slug: Mapped[str] = mapped_column(String(120), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    category: Mapped[str] = mapped_column(String(64), default="builtin", nullable=False)
     created_at: Mapped[str] = mapped_column(String(40), default=utc_now_iso, nullable=False)
 
 
@@ -325,10 +356,10 @@ class Approval(Base):
     organization_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
     )
-    run_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    run_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("runs.id", ondelete="CASCADE"), nullable=True
     )
-    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tool_name: Mapped[str] = mapped_column(String(120), nullable=False)
     action_type: Mapped[str] = mapped_column(String(64), default="tool_call", nullable=False)
     arguments_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)

@@ -320,10 +320,10 @@ def upgrade() -> None:
             "run_id",
             sa.String(64),
             sa.ForeignKey("runs.id", ondelete="CASCADE"),
-            nullable=False,
+            nullable=True,
         ),
         sa.Column("task_id", sa.String(64), nullable=True),
-        sa.Column("agent_id", sa.String(64), nullable=False),
+        sa.Column("agent_id", sa.String(64), nullable=True),
         sa.Column("correlation_id", sa.String(64), nullable=False),
         sa.Column("sequence", sa.Integer(), nullable=False),
         sa.Column("event_type", sa.String(80), nullable=False),
@@ -334,6 +334,27 @@ def upgrade() -> None:
     )
     op.create_index("ix_events_org", "events", ["organization_id"])
     op.create_index("ix_events_run", "events", ["run_id"])
+
+    op.create_table(
+        "tool_definitions",
+        sa.Column("id", sa.String(64), primary_key=True),
+        sa.Column(
+            "organization_id",
+            sa.String(64),
+            sa.ForeignKey("organizations.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("slug", sa.String(120), nullable=False),
+        sa.Column("display_name", sa.String(160), nullable=False),
+        sa.Column("description", sa.Text(), nullable=False),
+        sa.Column("input_schema", sa.JSON(), nullable=False),
+        sa.Column("requires_approval", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("category", sa.String(64), nullable=False),
+        sa.Column("created_at", sa.String(40), nullable=False),
+        sa.UniqueConstraint("organization_id", "slug", name="uq_tool_def_org_slug"),
+    )
+    op.create_index("ix_tool_defs_org", "tool_definitions", ["organization_id"])
 
     op.create_table(
         "approvals",
@@ -348,9 +369,9 @@ def upgrade() -> None:
             "run_id",
             sa.String(64),
             sa.ForeignKey("runs.id", ondelete="CASCADE"),
-            nullable=False,
+            nullable=True,
         ),
-        sa.Column("agent_id", sa.String(64), nullable=False),
+        sa.Column("agent_id", sa.String(64), nullable=True),
         sa.Column("tool_name", sa.String(120), nullable=False),
         sa.Column("action_type", sa.String(64), nullable=False),
         sa.Column("arguments_json", sa.Text(), nullable=False),
@@ -472,6 +493,8 @@ def downgrade() -> None:
     op.drop_index("ix_approvals_run", table_name="approvals")
     op.drop_index("ix_approvals_org", table_name="approvals")
     op.drop_table("approvals")
+    op.drop_index("ix_tool_defs_org", table_name="tool_definitions")
+    op.drop_table("tool_definitions")
     op.drop_index("ix_events_run", table_name="events")
     op.drop_index("ix_events_org", table_name="events")
     op.drop_table("events")

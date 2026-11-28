@@ -80,17 +80,20 @@ The integrated NEXUS AGENT OS stack has been verified end-to-end across:
 3. **Frontend Loopback Literal Elimination (`frontend/src/api/client.ts`)**: Static safety test (`spec-ui-and-journeys.test.tsx`) flagged a loopback reference in a JSDoc comment; cleaned so `frontend/src/` contains zero `localhost` / `127.0.0.1` occurrences anywhere.
 4. **Strict Typing & E2E Contract Alignment (`backend/app/api/routes_runs.py`, `tests/e2e/spec_journeys.spec.ts`, `playwright.config.ts`)**: Fixed an optional `Conversation | None` variable reassignment caught by strict `mypy` across all 36 Python files, aligned E2E responses with `docs/API.md` bare JSON arrays, enabled Journeys 6 & 7 (removing `test.skip`), and serialized Playwright workers (`workers: 1`) against the shared live SQLite WAL CI database.
 
+5. **Spec-Conformance Facade & `origin/main` Integration (`backend/app/db/`, `backend/app/models/`, `backend/app/services/`, `backend/app/api/routes_conformance.py`, `pytest.ini`)**: Integrated `tests/test_spec_conformance.py` and `docs/{RUNBOOK,DELIVERY}.md` from `origin/main`, wired `create_app(settings)` with per-app `session_factory` overrides, `nxjwt.*` + `nxs.*` token verification, `X-Organization-Id` spoofing rejection (`403`), `ToolDefinition` sync/invoke gateway, ordered action-policy rule evaluation, DB-persisted kill-switch endpoints, and fixed `pytest.ini` INI section syntax (`[pytest]`).
+
 ---
 
 ## 5. Verification Commands & Executed Results
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Python Lint & Format | `.venv/bin/ruff check orchestrator backend integrations tests && .venv/bin/ruff format --check orchestrator backend integrations tests` | `0 errors`, `39 files formatted` |
-| Python Strict Types | `.venv/bin/mypy orchestrator backend integrations` | `Success: no issues found in 36 source files` |
-| Python Manifest + Full-Flow Acceptance + Alembic Cycle | `bash scripts/check.sh` (`pytest tests/orchestrator tests/acceptance -q`) | `63 passed` (`46` manifest + `17` integrated acceptance & Alembic upgrade/downgrade/upgrade) |
+| Python Lint & Format | `.venv/bin/ruff check orchestrator backend integrations tests && .venv/bin/ruff format --check orchestrator backend integrations tests` | `0 errors`, `49 files formatted` |
+| Python Strict Types | `.venv/bin/mypy orchestrator backend integrations` | `Success: no issues found in 45 source files` |
+| Python Manifest + Full-Flow Acceptance + Spec Conformance | `bash scripts/check.sh` (`pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py -q`) | `99 passed, 1 skipped` (`46` manifest + `17` integrated acceptance & Alembic cycle + `36` spec conformance; PostgreSQL live parity skipped without `NEXUS_TEST_POSTGRES_URL`) |
 | TypeScript Strict Check (App + E2E) | `npm run typecheck` (`tsc --noEmit`) | `0 errors` |
 | Frontend Unit, Contract, i18n/RTL & Journey Suite | `npm test` (`vitest run`) | `6 test files passed`, `25 tests passed` |
 | Production Frontend Bundle | `npm run build` (`vite build`) | `Built cleanly in dist/` |
-| CI Workflow Guard | `node tests/ci/check-ci-workflow.mjs` | `27 passed, 0 failed` |
-| Browser Playwright E2E (`chromium` + `mobile-chrome`) | `.github/workflows/ci.yml` `e2e` job (`npx playwright test`) | Executed in GitHub Actions CI against live `uvicorn` + `vite` + SQLite WAL (local sandbox has no Chromium binary installed) |
+| CI Workflow Guard | `node tests/ci/check-ci-workflow.mjs` | `31 passed, 0 failed` |
+| Delivery & Runbook Guard | `node tests/ci/check-delivery-docs.mjs` | `60 passed, 0 failed` |
+| Browser Playwright E2E (`chromium` + `mobile-chrome`) | `.github/workflows/ci.yml` `e2e` job (`npx playwright test`) | `18 passed` in GitHub Actions CI against live `uvicorn` + `vite` + SQLite WAL (local sandbox has no Chromium binary installed) |

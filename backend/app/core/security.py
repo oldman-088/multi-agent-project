@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import time
+import uuid
 from collections.abc import Mapping
 from typing import Any
 
@@ -42,8 +43,13 @@ _SCRIPT_TAG_RE = re.compile(
 )
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
-REDACTED_PLACEHOLDER = "[REDACTED]"
+REDACTED_PLACEHOLDER = "***redacted***"
 POLICY_CONFIRMATION_PHRASE = "CONFIRM UNRESTRICTED POLICY"
+
+
+def new_id(prefix: str) -> str:
+    """Generate a prefixed collision-resistant identifier."""
+    return f"{prefix}_{uuid.uuid4().hex[:16]}"
 
 
 class SecurityViolationError(ValueError):
@@ -71,7 +77,12 @@ def hash_token(raw_token: str) -> str:
 
 
 def _build_fernet(raw_key: str | None = None) -> Fernet:
-    seed = raw_key if raw_key is not None else get_settings().encryption_key
+    settings = get_settings()
+    seed = (
+        raw_key
+        if raw_key is not None
+        else (settings.encryption_key or settings.jwt_secret or "nexus-default-seed")
+    )
     try:
         decoded = base64.urlsafe_b64decode(seed.encode("ascii"))
         if len(decoded) == 32:
@@ -116,6 +127,61 @@ def resolve_credential_ref(credential_ref: str) -> str | None:
 def generate_opaque_token(nbytes: int = 32) -> str:
     """Generate a cryptographically random URL-safe token."""
     return secrets.token_urlsafe(nbytes)
+
+
+def create_token(
+    *,
+    subject: str,
+    token_type: str = "access",
+    secret: str | None = None,
+    ttl_seconds: int = 900,
+    extra_claims: dict[str, Any] | None = None,
+) -> str:
+    """Create an HMAC-SHA256 signed access/refresh token."""
+    signing_key = (secret if secret is not None else get_settings().jwt_secret).encode("utf-8")
+    payload: dict[str, Any] = {
+        "sub": subject,
+        "typ": token_type,
+        "exp": int(time.time()) + ttl_seconds,
+        "jti": secrets.token_hex(8),
+    }
+    if extra_claims:
+        payload.update(extra_claims)
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    ).decode("ascii")
+    sig = hmac.new(signing_key, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"nxjwt.{encoded}.{sig}"
+
+
+def verify_access_token(
+    token: str,
+    *,
+    secret: str | None = None,
+    expected_type: str = "access",
+) -> dict[str, Any]:
+    """Verify signature, expiration, and token type of a token created by :func:`create_token`."""
+    parts = token.split(".")
+    if len(parts) != 3 or parts[0] != "nxjwt":
+        raise SecurityViolationError("invalid_token")
+    _, encoded, provided_sig = parts
+    signing_key = (secret if secret is not None else get_settings().jwt_secret).encode("utf-8")
+    expected_sig = hmac.new(signing_key, encoded.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(provided_sig, expected_sig):
+        raise SecurityViolationError("invalid_token")
+    try:
+        raw = base64.urlsafe_b64decode(encoded.encode("ascii")).decode("utf-8")
+        data = json.loads(raw)
+    except Exception as exc:
+        raise SecurityViolationError("invalid_token") from exc
+    if not isinstance(data, dict):
+        raise SecurityViolationError("invalid_token")
+    exp = data.get("exp")
+    if not isinstance(exp, int) or exp < int(time.time()):
+        raise SecurityViolationError("token_expired")
+    if data.get("typ") != expected_type:
+        raise SecurityViolationError("wrong_token_type")
+    return data
 
 
 def sign_session_token(

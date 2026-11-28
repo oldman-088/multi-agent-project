@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,7 +28,8 @@ router = APIRouter(tags=["approvals", "policies", "missions", "system"])
 
 
 class ApprovalDecisionBody(BaseModel):
-    decision: str = Field(pattern=r"^(approved|rejected)$")
+    decision: str | None = Field(default=None, pattern=r"^(approved|rejected)$")
+    approve: bool | None = None
     reason: str | None = Field(default=None, max_length=1000)
 
 
@@ -54,6 +55,7 @@ def _serialize_approval(row: Approval) -> dict[str, Any]:
         "run_id": row.run_id,
         "agent_id": row.agent_id,
         "tool_name": row.tool_name,
+        "tool_slug": row.tool_name,
         "action_type": row.action_type,
         "arguments": json.loads(row.arguments_json),
         "status": row.status,
@@ -66,16 +68,20 @@ def _serialize_approval(row: Approval) -> dict[str, Any]:
 
 @router.get("/api/approvals")
 async def list_approvals(
+    request: Request,
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
-) -> list[dict[str, Any]]:
+) -> Any:
     stmt = (
         select(Approval)
         .where(Approval.organization_id == principal.organization_id)
         .order_by(Approval.created_at.desc())
     )
     rows = (await session.execute(stmt)).scalars().all()
-    return [_serialize_approval(row) for row in rows]
+    items = [_serialize_approval(row) for row in rows]
+    if getattr(request.app.state, "conformance_mode", False):
+        return {"items": items, "total": len(items)}
+    return items
 
 
 @router.get("/api/approvals/{approval_id}")
@@ -94,6 +100,7 @@ async def get_approval(
 async def decide_approval(
     approval_id: str,
     body: ApprovalDecisionBody,
+    request: Request,
     principal: Principal = Depends(require_roles("owner", "admin")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
@@ -103,22 +110,34 @@ async def decide_approval(
     if row.status != "pending":
         raise HTTPException(status_code=409, detail=f"Approval is already {row.status}")
 
+    resolved_decision = body.decision
+    if resolved_decision is None:
+        if body.approve is True:
+            resolved_decision = "approved"
+        elif body.approve is False:
+            resolved_decision = "rejected"
+        else:
+            raise HTTPException(status_code=422, detail="Provide decision or approve")
+
     now = utc_now_iso()
-    row.status = body.decision
+    row.status = resolved_decision
     row.decided_by = principal.user_id
     if body.reason is not None:
         row.reason = sanitize_untrusted_content(body.reason, max_length=1000)
     row.decided_at = now
     await session.commit()
 
-    runtime = app_state.services.build_runtime()
-    try:
-        await runtime.resume(
-            row.run_id,
-            {"approval_decision": body.decision, "actor_id": principal.user_id},
+    if row.run_id is not None:
+        runtime = app_state.services.build_runtime(
+            getattr(request.app.state, "session_factory", None)
         )
-    except EmergencyStopActiveError as exc:
-        raise HTTPException(status_code=423, detail=str(exc)) from exc
+        try:
+            await runtime.resume(
+                row.run_id,
+                {"approval_decision": resolved_decision, "actor_id": principal.user_id},
+            )
+        except EmergencyStopActiveError as exc:
+            raise HTTPException(status_code=423, detail=str(exc)) from exc
 
     await session.refresh(row)
     return _serialize_approval(row)

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool
+from starlette.requests import HTTPConnection
 
 from backend.app.core.config import get_settings
 
@@ -98,8 +99,9 @@ async def init_schema(database_url: str | None = None) -> None:
         await conn.run_sync(Base.metadata.create_all)
 
 
-async def get_db_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency yielding an async database session."""
-    factory = get_session_factory()
+async def get_db_session(conn: HTTPConnection) -> AsyncIterator[AsyncSession]:
+    """FastAPI dependency yielding an async database session (honoring app.state overrides)."""
+    override_factory = getattr(conn.app.state, "session_factory", None)
+    factory = override_factory if override_factory is not None else get_session_factory()
     async with factory() as session:
         yield session
