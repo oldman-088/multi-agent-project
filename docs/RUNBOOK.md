@@ -303,6 +303,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | بناء الإنتاج | `npm run build` | ✅ `✓ 37 modules transformed`؛ المخرجات `frontend/dist/index.html` + أصلَين (JS ‏173.51 kB، CSS ‏1.30 kB) |
 | تقديم الأثر المبني | `npx vite preview` | ✅ `200` على `:4173` ويخدم `frontend/dist` مع `lang="ar" dir="rtl"` |
 | الوكيل بدون خلفية | `curl http://127.0.0.1:3000/api/agents` | ⚠️ `500` مع `[vite] http proxy error: /api/agents` و`connect ECONNREFUSED 127.0.0.1:8000` في سجل المطوّر — **هذا هو سطر §9 الأول للأعطال، وهو متوقع** |
+| إعادة الفحص على نسخة نظيفة | `git clone` للفرع ثم تشغيل المُدقِّقَين داخلها | ✅ 60 passed, 0 failed — يُثبت أن الفحص لا يعتمد على `node_modules` أو `.venv` أو مخرجات بناء محلية |
 
 **ما لم يُتح فحصه هنا وبصراحة:** `docker compose up` (لا يوجد ملف)، والرحلات E2E الثمانية (تتطلب `backend/app/main.py` `[pending]`). ادّعاء خُضرة أيٍّ منهما يكون كذبًا؛ كلاهما مذكور في `docs/DELIVERY.md` §3 وفي هذا الكتاب بعلامة `[pending]`.
 

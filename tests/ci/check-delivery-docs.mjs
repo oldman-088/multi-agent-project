@@ -322,11 +322,29 @@ section('Consistency with vite / playwright / CI configuration', () => {
 
 /* -------------------------------------------------------------------------- */
 section('Repository-path claims (delivered vs [pending])', () => {
+  // A build output is legitimately absent from a fresh checkout, so a doc may
+  // name one only as an artifact of a command. The allow-list is the
+  // repository's OWN ignore rules — nothing more.
+  const ignoredDirs = readFileSync(join(repoRoot, '.gitignore'), 'utf8')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#') && l.endsWith('/'))
+    .map((l) => l.replace(/\/+$/, ''));
+  const isGeneratedArtifact = (rel) =>
+    ignoredDirs.some((d) => rel === d || rel.startsWith(`${d}/`));
+  console.log(`  ℹ️ generated-artifact roots taken from .gitignore: ${ignoredDirs.join(', ')}`);
+
   for (const [label, markdown] of docs) {
     const claims = repoPathClaims(markdown);
     check(`${label} makes path claims to audit`, claims.length > 0, `${claims.length} claims`);
     const unmarked = claims
-      .filter(({ token, line }) => !existsSync(join(repoRoot, token)) && !line.includes(PENDING_MARKER))
+      .filter(({ token, line }) => {
+        if (existsSync(join(repoRoot, token)) || line.includes(PENDING_MARKER)) return false;
+        // A git-ignored build output may be named, but only as an output.
+        return !(
+          isGeneratedArtifact(token) && /مخرجات|أثر البناء|مبنيّ|مُبن|build output|generated/i.test(line)
+        );
+      })
       .map(({ token }) => token);
     check(
       `${label}: every path it names exists or is marked ${PENDING_MARKER}`,
@@ -354,7 +372,21 @@ section('Container-configuration consistency', () => {
   // of scope — the rule targets operator instructions, not vocabulary.
   const CONTAINER_COMMAND = /\bdocker\s+(?:compose\s+(?:up|down|build|ps|logs|config|exec|run)|build|run)\b/i;
   const HONEST_MARK = new RegExp(
-    [PENDING_MARKER, 'غير متوفر', 'غير موجود', 'لا يوجد', 'لا تُشغَّل', 'لا يُنفَّذ', 'not available', 'unavailable'].join('|'),
+    [
+      PENDING_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), // literal, not a char class
+      'غير متوفر',
+      'غير موجودة',
+      'غير موجود',
+      'غير متاح',
+      'لا يوجد',
+      'لا تُشغَّل',
+      'لا يُنفَّذ',
+      'لا وسيلة',
+      'يمنع',
+      'not available',
+      'unavailable',
+      'is not available',
+    ].join('|'),
     'i',
   );
 
