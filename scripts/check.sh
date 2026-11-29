@@ -67,16 +67,21 @@ if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  # pytest via `"$PYTHON" -m` so a venv without console scripts still works; the
-  # userscript contract suite from SPEC §6 Phase 1.3 rides in this same run.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py -q
-  # The userscript bundle is a build artifact: rebuild it here rather than trusting a
-  # stale copy in `integrations/userscript/dist/` (which is git-ignored).
+  # The userscript bundle (SPEC §6 Phase 1.3) is a build artifact: rebuild it here
+  # rather than trusting a stale copy in `integrations/userscript/dist/`, which is
+  # git-ignored. It runs BEFORE pytest because `tests/test_userscript_bundle.py`
+  # asserts on the freshly built bundle. It is not a pytest target, so
+  # `backend/app/orchestrator/qa.py`, which parses the single `run … pytest …` line
+  # below, still finds exactly one full-suite command.
   if command -v node >/dev/null 2>&1; then
     run "userscript bundle build" node integrations/userscript/src/build.mjs
   else
     echo "── skipping the userscript bundle build (node is not installed) ──"
   fi
+  # `"$PYTHON" -m pytest` (not a bare `pytest`) so a venv without console scripts or a
+  # host interpreter still runs the gate; `backend/app/orchestrator/qa.py` normalises
+  # both forms when it mirrors these targets for the QA wrapper.
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py -q
 fi
 
 echo "CHECK PASSED"

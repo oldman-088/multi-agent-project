@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+import time
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +17,24 @@ from integrations.browser_bridge.service import LocalBrowserBridge
 from integrations.browser_bridge.src.app import create_app
 
 ORIGIN = "https://chatgpt.com"
+
+T = TypeVar("T")
+
+# The TestClient portal executes the server coroutine on another thread, so a frame
+# sent by the test may not have been processed yet when the test looks at the bridge.
+# Polling the server-side state removes that race from every test that asserts on a
+# frame's effect (it used to fail roughly once in forty runs on a fresh process).
+STATE_TIMEOUT_SECONDS = 2.0
+
+
+def wait_for_state(probe: Callable[[], T], predicate: Callable[[T], bool]) -> T:
+    """Poll ``probe`` until ``predicate`` holds, or fail with the last value."""
+    deadline = time.monotonic() + STATE_TIMEOUT_SECONDS
+    last: T = probe()
+    while not predicate(last) and time.monotonic() < deadline:
+        time.sleep(0.01)
+        last = probe()
+    return last
 
 
 def paired_bridge() -> tuple[LocalBrowserBridge, str, str]:
@@ -116,7 +136,10 @@ def test_verification_required_moves_device_tab_to_waiting_for_user() -> None:
                 "reason": "human action required",
             }
         )
-        tab = next(tab for tab in bridge.list_tabs() if tab.device_id == device_id)
+        tab = wait_for_state(
+            lambda: next(tab for tab in bridge.list_tabs() if tab.device_id == device_id),
+            lambda tab: tab.state == "WAITING_FOR_USER",
+        )
         assert tab.state == "WAITING_FOR_USER"
         assert tab.agent_page_state == "needs_human"
 
@@ -134,7 +157,10 @@ def test_adapter_broken_records_only_request_id_not_untrusted_text() -> None:
                 "reason": "secret-page-text-must-not-be-stored",
             }
         )
-    logs = bridge.operational_logs()
+    logs = wait_for_state(
+        bridge.operational_logs,
+        lambda entries: bool(entries) and entries[-1]["event"] == "adapter.broken",
+    )
     assert logs[-1]["event"] == "adapter.broken"
     assert logs[-1]["request_id"] == "req-safe"
     assert "secret-page-text-must-not-be-stored" not in repr(logs)
