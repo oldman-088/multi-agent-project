@@ -28,6 +28,7 @@ from backend.app.models import (
 )
 from backend.app.runtimes.base import EmergencyStopActiveError, RunSpec
 from backend.app.services import event_service
+from backend.app.services.run_access import authorize_run_creation
 
 router = APIRouter(tags=["runs", "conversations"])
 
@@ -306,9 +307,12 @@ async def create_run(
             f"Global emergency stop is engaged: {reason or 'halted'}",
         )
 
-    agent = await session.get(Agent, body.agent_id)
-    if agent is None or agent.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
+    agent = await authorize_run_creation(
+        session,
+        principal=principal,
+        agent_id=body.agent_id,
+        conversation_id=body.conversation_id,
+    )
 
     if body.directive is not None and body.prompt is None:
         clean_dir = sanitize_untrusted_content(body.directive, max_length=120_000)
