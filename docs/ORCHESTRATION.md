@@ -362,7 +362,31 @@ dependency order: a task whose dependencies contain a non-`done` task waits.
 }
 ```
 
-## 6. Change rules
+## 6. How the scheduler consumes this register
+
+[`orchestrator/scheduler.py`](../orchestrator/scheduler.py) is the engine that
+turns this register into work. It reads the register **only** from this document
+(`read_register()` parses the fenced `json` block of section 5.1 — the full
+snapshot, whose non-`ready` entries are what dependency completion is judged
+against; section 5.2 is the fallback when no full snapshot exists) and validates
+it with the reference reader `orchestrator/manifest.py` before dispatching
+anything.
+
+| Contract rule | Scheduler behaviour |
+|---|---|
+| `ready` → dispatchable | Only `ready` records are candidates. `blocked` and `in_progress` records are registered as `queued` and never dispatched; `done` records are registered as already `done`; `failed` records stay `failed` and are not resurrected. |
+| `dependencies` must complete first | A task starts only when **every** id in its `dependencies` is `done` (already terminal in the register, or completed by this run). Nothing starts early. |
+| failed dependencies | When a dependency ends `failed` terminally, its dependents are recorded as `failed` and are never started. |
+| concurrency | Dispatchable tasks start immediately and in parallel; the number running at once never exceeds `max_concurrency` (default `4`), and a freed slot is refilled at once. |
+| retries | A failed attempt is retried automatically up to `max_retries` times (default `1`, i.e. at most two attempts); the budget is per task and finite, after which the task stays `failed`. |
+
+Every state change is written to [`orchestrator/state.py`](../orchestrator/state.py)
+— the runtime state machine `queued → running → done|failed`, with the retry move
+`failed → queued`. Section 3's informative mapping is the link between the two:
+`ready` ↔ `queued`, `in_progress` ↔ `running`, `done` ↔ `done`,
+`failed` ↔ `failed`.
+
+## 7. Change rules
 
 - This document at `docs/ORCHESTRATION.md` is the single source of truth for the
   task-manifest schema. The orchestration engine must reference exactly this
@@ -372,5 +396,9 @@ dependency order: a task whose dependencies contain a non-`done` task waits.
   and its `VALID_STATUSES` match section 3. The test-suite
   (`tests/orchestrator/test_manifest.py`) enforces this lockstep and validates
   every example above with the reference validator.
+- The scheduler (`orchestrator/scheduler.py`) and its state store
+  (`orchestrator/state.py`) must stay in lockstep with the same two sections;
+  `tests/orchestrator/test_scheduler.py` and `tests/orchestrator/test_state.py`
+  enforce that, and validate every example above by scheduling it.
 - Schema changes land in this document first, then in
   `orchestrator/manifest.py`, then in the tests — never in one place alone.

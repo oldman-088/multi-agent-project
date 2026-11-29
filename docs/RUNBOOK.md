@@ -28,6 +28,7 @@
 | واجهة الويب (React + Vite + TS) | `frontend/` · `vite.config.ts` · `tsconfig.json` | ✅ مسلَّم | `npm run dev` |
 | عميل API المُوثَّق (طبقة الشبكة الوحيدة) | `frontend/src/api/client.ts` | ✅ مسلَّم | يُستهلك من الصفحات |
 | محرّك سجل المهام (قارئ + مدقّق) | `orchestrator/manifest.py` | ✅ مسلَّم | يُستدعى من الاختبارات أو من سطر Python (انظر §3.4) |
+| مجدول سجل المهام (توزيع + حالات + إعادة محاولة) | `orchestrator/scheduler.py` · `orchestrator/state.py` | ✅ مسلَّم | من سطر Python أو من الاختبارات (انظر §3.4) |
 | بوابة الجودة | `scripts/check.sh` | ✅ مسلَّم | `bash scripts/check.sh` |
 | خط CI | `.github/workflows/ci.yml` | ✅ مسلَّم (4 مهام) | يعمل تلقائيًا على `main` وPRs |
 | حزمة اختبارات E2E للرحلات | `tests/e2e/spec_journeys.spec.ts` | ⚠️ مكتوبة، **غير قابلة للتشغيل** (تتطلب خلفية لم تُسلَّم) | `npx playwright test` بعد تشغيل الكومة |
@@ -145,6 +146,20 @@ PY
 ```
 
 `tasks.json` **ملف تشغيلي لمُدخِل النظام**، ليس مُستودَعًا في git؛ النموذج الكامل في `docs/ORCHESTRATION.md` §5. أي انحراف عن العقد يرفع `ManifestError` باسم المهمة/الحقل المعطوب — رسائله مفصَّلة في §9 (أسطر `ManifestError`).
+
+**توزيع المهام (المجدول):** يقرأ `orchestrator/scheduler.py` السجل من `docs/ORCHESTRATION.md` نفسه (لا من ملف ثانٍ)، ويبدأ كل مهمة `ready` تحقّقت تبعياتها فورًا وبالتوازي ضمن حد أقصى، ويسجّل كل انتقال حالة في `orchestrator/state.py`. مُشغِّل التنفيذ قابل للاستبدال — الافتراضي لا يفعل شيئًا وينجح — فالاستدعاء يوزّع ويوثّق فقط:
+
+```bash
+.venv/bin/python - <<'PY'
+import asyncio
+from orchestrator.scheduler import run_scheduler
+
+report = asyncio.run(run_scheduler(max_concurrency=4, max_retries=1))
+print(report.counts, "peak parallelism:", report.max_parallel_observed)
+PY
+```
+
+`report.counts` يعطي عدد المهام في كل حالة (`queued`/`running`/`done`/`failed`)، و`report.waiting_on_dependencies` يسرد المهام التي بقيت تنتظر تبعية لم تكتمل في هذا التشغيل. لحفظ تاريخ الانتقالات في ملف تشغيلي (خارج git) استخدم `StateStore.dump(path)` كما في `tests/orchestrator/test_state.py`؛ الحالات غير المسموح بها ترفع `IllegalTransitionError`.
 
 ---
 

@@ -186,3 +186,38 @@
 
 دفع الفرع `arena/57f36cd8-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-c89ae6a5-5148-4210-b620-3fe3bb50d9c3]`. لا تُدمَج PR من هذا الفرع.
 
+## جلسة 2026-11-29 — AATM-80736bbc-4b60-49af-9e1b-02660126eda5 (محرك تنسيق يشغّل جميع المهام الجاهزة)
+
+### البيئة
+
+- النظام: Linux x86_64 (`e2b.local`)، Python `3.11.2`، Node.js `v22.22.3`، Git `2.39.5`.
+- الفرع: `arena/b8ffd24a-multi-agent-project`، أساسه `d2aaa073958b48d454f6302336e395da54bf9e57` من `main`.
+- أنشأت `.venv` محلية (مستثناة من Git) وثبتت `.[test]` لتشغيل بوابة Python كاملة.
+
+### العمل والقرارات
+
+- أضفت `orchestrator/state.py`: مخزن حالة التشغيل بخيط آمن مع آلة حالات صريحة (`queued → running → done|failed`، وإعادة المحاولة `failed → queued`، و`done` نهائية)، وتاريخ كل انتقال (ختم زمني، رقم المحاولة، السبب)، و`snapshot()`/`dump()` لحفظه في ملف تشغيلي خارج git.
+- أضفت `orchestrator/scheduler.py`: يقرأ السجل من `docs/ORCHESTRATION.md` فقط (قسم 5.1، مع 5.2 كبديل) ويتحقق منه بـ `orchestrator/manifest.py`، يحل التبعيات (لا تبدأ مهمة قبل `done` لكل مراجعها)، يبدأ كل المهام الجاهزة فورًا وبالتوازي ضمن `max_concurrency` (الافتراضي 4)، يرفض تشغيل `blocked`/`in_progress`، ويعلّم تابعات المهمة الفاشلة نهائيًا كـ `failed` دون تشغيلها، مع إعادة محاولة ذاتية محدودة (`max_retries` افتراضي 1 = محاولتان كحد أقصى لكل مهمة).
+- أضفت `tests/orchestrator/test_scheduler.py` (50 اختبارًا) و`tests/orchestrator/test_state.py` (30 اختبارًا) تغطي كل معيار قبول على تشغيلات حقيقية.
+- حدّثت `docs/ORCHESTRATION.md` بقسم 6 جديد يصف كيف يستهلك المجدول العقد (دون تغيير المخطط أو الأمثلة)، و`docs/RUNBOOK.md` §1 و§3.4، و`docs/ARCHITECTURE_RESEARCH.md` §6.3، و`docs/ACCEPTANCE.md` §1/§2.3/§5، و`docs/PROGRESS_REPORT.md` §12.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `bash scripts/check.sh` | `All checks passed!` · `63 files already formatted` · mypy `Success: no issues found in 51 source files` · pytest `245 passed, 1 skipped` · `CHECK PASSED` |
+| `.venv/bin/python -m pytest tests/orchestrator -q` | 126 passed (46 manifest + 50 scheduler + 30 state) |
+| `node tests/ci/check-ci-workflow.mjs` | 34 passed, 0 failed |
+| `node tests/ci/check-delivery-docs.mjs` | 54 passed, 0 failed |
+| `node tests/ci/check-progress-report.mjs` | 107 passed, 0 failed |
+| `node tests/ci/check-required-docs.mjs` | 36 passed, 0 failed |
+
+### المشكلات والقيود المعروفة
+
+- مُشغِّل المهام الافتراضي في المجدول لا ينفّذ عملًا حقيقيًا (ينجح فورًا)؛ ربط التنفيذ الفعلي (worktree/PR) لا يزال خارج نطاق هذه المهمة، تمامًا كما هو مسجَّل لـ `orchestrator/engine.py`.
+- المجدول لا يكتب داخل المستودع؛ `StateStore.dump()` يُستدعى بمسار يختاره المستدعي.
+- التخطي الوحيد (`1 skipped`) هو تكافؤ PostgreSQL الحقيقي بلا `NEXUS_TEST_POSTGRES_URL`، كما هو مسجَّل سابقًا.
+
+### الخطوة التالية
+
+دفع الفرع وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-80736bbc-4b60-49af-9e1b-02660126eda5]`. لا تُدمج PR من هذا الفرع.

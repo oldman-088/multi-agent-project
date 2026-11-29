@@ -344,7 +344,11 @@ ci_jobs_green=4
 |---|---|
 | `orchestrator/manifest.py` | #18 |
 | `orchestrator/engine.py` | #21 |
+| `orchestrator/scheduler.py` | #34 (AATM-80736bbc) |
+| `orchestrator/state.py` | #34 (AATM-80736bbc) |
 | `tests/orchestrator/test_manifest.py` | #18 |
+| `tests/orchestrator/test_scheduler.py` | #34 (AATM-80736bbc) |
+| `tests/orchestrator/test_state.py` | #34 (AATM-80736bbc) |
 | `backend/app/main.py` | #21 |
 | `backend/app/api/routes_ops.py` | #21 |
 | `backend/app/api/routes_runs.py` | #21 |
