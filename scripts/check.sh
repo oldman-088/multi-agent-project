@@ -67,7 +67,7 @@ if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  run "pytest (orchestrator + full-flow acceptance + spec conformance)" pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py -q
+  run "pytest (orchestrator + full-flow acceptance + spec/deployment conformance)" pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_deployment_config.py -q
 fi
 
 echo "CHECK PASSED"
