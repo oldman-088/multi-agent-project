@@ -285,8 +285,15 @@ def schedule_tasks(
             if round_index < depth[task_id]:
                 deferred.append(task_id)
                 continue
+            # Dependency ordering is checked against the round the dependency was
+            # *actually* placed in, not merely against the current round: a
+            # dependency that could not be placed yet (its pinned worker was busy,
+            # or no worker was free) must not let its dependent overtake it. An
+            # unplaced dependency therefore blocks the dependent outright
+            # (``placed.get`` defaults to the current round), which keeps every
+            # dependency in a strictly earlier wave than its dependents.
             blocked_by_dependency = any(
-                dep in schedulable and placed.get(dep, -1) >= round_index
+                dep in schedulable and placed.get(dep, round_index) >= round_index
                 for dep in dag.dependencies_of(task_id)
             )
             if blocked_by_dependency:
