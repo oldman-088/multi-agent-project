@@ -177,7 +177,9 @@ class TestDefaultChecks:
             "tests/orchestrator",
             "tests/acceptance",
             "tests/test_spec_conformance.py",
+            "tests/test_spec_compliance.py",
             "tests/test_deployment_config.py",
+            "tests/test_browser_bridge_app.py",
         }
         assert tests[-1] == "-q"
 

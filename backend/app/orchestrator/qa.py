@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import subprocess
 import sys
 import time
@@ -52,12 +53,33 @@ OUTPUT_TAIL_LIMIT = 2000
 
 _ALL_LINT_TARGETS: tuple[str, ...] = ("orchestrator", "backend", "integrations", "tests")
 _ALL_MYPY_TARGETS: tuple[str, ...] = ("orchestrator", "backend", "integrations")
-_ALL_PYTEST_TARGETS: tuple[str, ...] = (
-    "tests/orchestrator",
-    "tests/acceptance",
-    "tests/test_spec_conformance.py",
-    "tests/test_deployment_config.py",
-)
+
+
+def _all_pytest_targets_from_check_script() -> tuple[str, ...]:
+    """Read the canonical full-suite pytest arguments from ``scripts/check.sh``.
+
+    The integrated shell check owns the full-suite list. Deriving the QA
+    wrapper's targets from its single pytest command prevents these two gates
+    from silently diverging as tests are added.
+    """
+    script_path = REPO_ROOT / "scripts" / "check.sh"
+    matches: list[tuple[str, ...]] = []
+    for line in script_path.read_text(encoding="utf-8").splitlines():
+        if not line.lstrip().startswith("run "):
+            continue
+        tokens = shlex.split(line)
+        if len(tokens) >= 4 and tokens[0] == "run" and tokens[2] == "pytest":
+            targets = tuple(tokens[3:])
+            if targets and targets[-1] == "-q":
+                targets = targets[:-1]
+            matches.append(targets)
+    if len(matches) != 1 or not matches[0]:
+        raise RuntimeError(
+            f"expected one full-suite pytest command in {script_path}, found {len(matches)}"
+        )
+    return matches[0]
+
+
 _ORCHESTRATOR_LINT_TARGETS: tuple[str, ...] = ("backend/app/orchestrator", "tests/orchestrator")
 _ORCHESTRATOR_MYPY_TARGETS: tuple[str, ...] = ("backend/app/orchestrator",)
 _ORCHESTRATOR_PYTEST_TARGETS: tuple[str, ...] = ("tests/orchestrator",)
@@ -121,7 +143,7 @@ def default_checks(scope: str = "all") -> tuple[QACommand, ...]:
     if scope == "all":
         lint_targets = _ALL_LINT_TARGETS
         mypy_targets = _ALL_MYPY_TARGETS
-        pytest_targets = _ALL_PYTEST_TARGETS
+        pytest_targets = _all_pytest_targets_from_check_script()
     elif scope == "orchestrator":
         lint_targets = _ORCHESTRATOR_LINT_TARGETS
         mypy_targets = _ORCHESTRATOR_MYPY_TARGETS
