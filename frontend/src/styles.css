@@ -9,8 +9,12 @@
   --nx-text: #eef1f8;
   --nx-muted: #9ca7bc;
   --nx-accent: #4c82fb;
-  --nx-accent-contrast: #ffffff;
-  --nx-danger: #e5484d;
+  /* Dark theme fills are light, so filled-button labels are dark text: white on
+     --nx-accent is only 3.56:1 (WCAG AA needs 4.5:1). #08101f on accent = 5.34:1. */
+  --nx-accent-contrast: #08101f;
+  /* Danger is both a text colour (error paragraphs on panels) and a fill; this
+     value reaches 5.26:1 as text on --nx-surface and 5.87:1 against #08101f. */
+  --nx-danger: #ef5f63;
   --nx-warning: #f59e0b;
   --nx-success: #22c55e;
   --nx-backdrop: rgba(0, 0, 0, 0.55);
@@ -280,6 +284,22 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--nx-space-sm);
+}
+
+.shortcuts-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-space-xs);
+  margin: 0;
+}
+
+.shortcuts-list dt {
+  color: var(--nx-muted);
+}
+
+.shortcuts-list dd {
+  margin: 0;
+  font-weight: 600;
 }
 
 .sr-only {
