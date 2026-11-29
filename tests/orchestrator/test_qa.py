@@ -180,6 +180,7 @@ class TestDefaultChecks:
             "tests/test_spec_compliance.py",
             "tests/test_deployment_config.py",
             "tests/test_browser_bridge_app.py",
+            "tests/test_i18n_accessibility.py",
         }
         assert tests[-1] == "-q"
 
