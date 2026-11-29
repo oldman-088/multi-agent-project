@@ -374,3 +374,65 @@ dependency order: a task whose dependencies contain a non-`done` task waits.
   every example above with the reference validator.
 - Schema changes land in this document first, then in
   `orchestrator/manifest.py`, then in the tests — never in one place alone.
+
+## 7. Engine integration — register → backend → register
+
+Section 1 defines the register the engine and the execution tasks exchange task
+data through. This section describes how the engine (`orchestrator/engine.py`)
+turns that register into work on the two finished slices, the backend and the
+frontend, using the API contract at [`docs/API.md`](./API.md) and nothing else.
+
+### 7.1 The journey
+
+The engine's integration entry point is
+`OrchestrationEngine.run_register_integration(register, executor)`. One mission
+travels the following path:
+
+1. **Read the ready set.** A `TaskRegister` is built from this document
+   (`TaskRegister.from_contract()`) or from any validated manifest
+   (`TaskRegister.from_manifest(...)` / `.from_path(...)`). Its `ready(tasks)`
+   view is the dispatch set: a task is dispatchable only when its `status` is
+   `ready` *and* every id in its `dependencies` has reached `done`.
+2. **Dispatch in dependency order.** Independent ready tasks are dispatched
+   concurrently (bounded by the engine's `max_concurrency`); a dependent task is
+   never published before its dependencies are `done`. The engine re-evaluates
+   readiness after every wave, so the whole DAG is honoured, not just the first
+   layer.
+3. **Execute through `docs/API.md`.** Each dispatched task is published by
+   `BackendTaskExecutor`, which uses exactly these documented endpoints:
+   `POST /api/runs` (create the run), `GET /api/runs/{id}` (follow it to a
+   terminal status), `GET /api/runs/{id}/events` (collect the run's event
+   stream) and `POST /api/runs/{id}/cancel` (stop a run when the mission ends).
+   `GET /api/system/emergency-stop` is read before dispatch.
+4. **Write the state back into the register.** Every transition is recorded:
+   the task moves to `in_progress` when it is dispatched, then to `done` when the
+   backend reports a `completed` run, `failed` when the run failed (after the
+   configured retry budget), or `blocked` when the run was cancelled or an
+   upstream task is parked. Dependants of a parked task are parked transitively;
+   the register never keeps a task waiting on a chain that can no longer finish.
+5. **Verify and report.** The acceptance verifier runs over the final register
+   and the engine returns an `IntegrationReport` carrying the final register
+   document, the full transition log, the published runs and the mission status
+   (`completed`, `completed_with_parked`, `failed`,
+   `cancelled_on_emergency_stop`, or `verification_failed`).
+
+The human kill switch always wins: once `GET /api/system/emergency-stop` reports
+`engaged: true`, no task is dispatched, the runs already started are cancelled,
+and the mission is reported as `cancelled_on_emergency_stop`.
+
+### 7.2 The API surface the engine is allowed to use
+
+`orchestrator/engine.py` keeps a literal mirror of the documented endpoints
+(`API_ENDPOINTS`) and builds every request under the one relative base path
+`/api` (`API_BASE_PATH`). The backend origin is supplied by the caller
+(`HttpBackendApiClient(base_url=...)`); no request path contains a host, so the
+engine obeys the same relative-URL rule as the frontend. The parity test in
+`tests/orchestrator/test_integration.py` asserts every mirrored endpoint appears
+in the `docs/API.md` table, so this mirror cannot drift from the contract.
+
+### 7.3 Status ownership
+
+The engine is the only writer of the register's `status` field during a mission,
+and it may only write a value from section 3 — `TaskRegister.set_status`
+rejects anything else. The frontend never writes the register; it observes the
+backend's runs and events through `docs/API.md`, which the engine drives.
