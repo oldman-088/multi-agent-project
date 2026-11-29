@@ -306,7 +306,10 @@ test.describe('Journey 5 — Run timeline', () => {
 
     const latestRun = page.getByTestId('run-row').first();
     await expect(latestRun).toBeVisible();
-    await latestRun.click();
+    // The timeline is opened by the row's "View timeline" button: a real,
+    // keyboard-reachable control (SPEC §8.2) instead of a click handler on the
+    // non-interactive list item, which axe flags and keyboards cannot reach.
+    await latestRun.getByTestId('open-timeline-button').click();
 
     await expect(page.getByTestId('timeline-list')).toBeVisible();
     await expect(page.getByTestId('timeline-event').first()).toBeVisible();
