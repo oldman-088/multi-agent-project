@@ -265,3 +265,44 @@
 
 | الأمر | النتيجة الفعلية |
 |---|---|
+
+## جلسة 2026-11-29 — AATM-90e02f15-a505-48d8-b9d8-ae8ae47bec29 (توحيد عقد API)
+
+### البيئة
+
+- المستودع `oldman-088/multi-agent-project`، فرع العمل `arena/7c55f7cc-multi-agent-project` مبني على `139761c` (رأس `main` على GitHub لحظة التنفيذ).
+- Python 3.11.2 داخل `.venv` مع `pip install -e ".[test]"`، وNode 22 مع `npm ci` لتشغيل اختبارات الواجهة.
+- فحص ما قبل التنفيذ: `git fetch origin main && git checkout -B main origin/main && git pull --ff-only origin main` أعاد `139761c602715a2c1e1372f024b9cdfbc24e03be`. الـSHA المتوقع في بطاقة المهمة (`e90f2efa618e575698ccb1195f7049da2a60a976`) غير موجود في المستودع (`git cat-file` و`gh api .../commits/<sha>` يعيدان «No commit found»)، فرأس `main` الحقيقي هو `139761c` وهو أساس هذا الفرع؛ العمل continued من الرأس المُتحقَّق منه.
+
+### العمل والقرارات
+
+- إنشاء ثلاثة وحدات واجهة هي «المالك الوحيد» لكل سطح: `backend/app/api/agents.py` (الوكلاء، `list_agents`)، `backend/app/api/chat.py` (المحادثات والرسائل، `send_chat_message`)، `backend/app/api/events.py` (الأحداث، `stream_events` + تدفق WebSocket). كل نقطة لها مالك واحد، وهو ما يغني التعارض بين مسارات متوازية.
+- `backend/app/api/routes_agents.py` و`backend/app/api/routes/events.py` صارا أسماءً بديلة تعيد تصدير الوحدة المالكة (`router` و`agents_router`/`events_router`)، فتبقى مسارات الاستيراد القديمة صالحة ولا توجد تنفيذات ثانية. أما `backend/app/api/routes_runs.py` فأبقي على دورة حياة التشغيلات فقط بعد نقل المحادثات والرسائل إلى `backend/app/api/chat.py`.
+- نقل `GET /api/events` (تدفق أحداث المنظمة) من `backend/app/api/routes_conformance.py` إلى الوحدة المالكة للأحداث، ونقل بث WebSocket `/ws/runs/{id}` من `backend/app/main.py` إلى `backend/app/api/events.py`؛ فصار `main.py` يربط المسار فقط ويفوّض المعالجة. منطق المصادقة والتحقق من المستأجر ومؤشر `after_sequence` الحصري وتسلسل الأحداث لم يتغيّر سلوكيًا.
+- توسيع `docs/API.md`: جدول ملكية النقاط، وأقسام تفصيلية لسطح الوكلاء (شكل الاستجابة، الترتيب، الإصدارات الثابتة، الأخطاء) وسطح الدردشة (دلالات `send_chat_message`، الاسم المستعار `default`، approvals، 423 عند إيقاف الطوارئ) وسطح الأحداث (شكل الحدث، المؤشر الحصري، بروتوكول WebSocket وأكواد الإغلاق). جدول الفهرس الآلي بقي كما هو (34 نقطة) حتى يطابق `frontend/src/api/client.ts`، وتدفق أحداث المنظمة وWebSocket موثّقان في النص لا في الفهرس لأن العميل لا يستهلكهما.
+- `docs/IMPLEMENTATION_STATUS.md`: تحديث مسارات الشريحتين (بدون تغيير أي حالة، فتبقى `docs/PROGRESS_REPORT.md` متسقًا) وإضافة قسم «API surface ownership».
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `.venv/bin/python -m pytest tests/acceptance/test_api_agents.py` | 8 ناجحة: ملكية المسار، 401، الشكل والترتيب، عزل المستأجر، غلاف conformance، استدعاء `list_agents` مباشرة، وصلاحية `viewer`. |
+| `.venv/bin/python -m pytest tests/acceptance/test_api_chat.py` | 10 ناجحة: ملكية المسار، 401، الشكل الموثق، حفظ الرسالة وربط التشغيل، `pending_approval_id`، الاسم المستعار `default`، عزل المستأجر (404)، 403 لـ`viewer`، 423 عند إيقاف الطوارئ. |
+| `.venv/bin/python -m pytest tests/acceptance/test_api_events.py` | 8 ناجحة: ملكية المسار، 401، شكل الحدث وترتيبه، المؤشر الحصري بلا تكرار ولا فجوة، عزل المستأجر، تدفق المنظمة مع مرشّح `event_type`، وWebSocket (رفض بلا مصادقة + إعادة تشغيل من المؤشر). |
+| `PYTHON="$PWD/.venv/bin/python" bash scripts/check.sh` | «CHECK PASSED»: ruff + format + mypy strict + pytest = 438 ناجحًا، 1 متخطى، 4 xfail (منها 26 اختبارًا جديدًا لهذه المهمة). |
+| `.venv/bin/python -m ruff check orchestrator backend integrations tests` و`ruff format --check` | «All checks passed» و«89 files already formatted». |
+| `.venv/bin/python -m mypy orchestrator backend integrations` | «Success: no issues found in 57 source files». |
+| `npx vitest run frontend/src/api/client-contract.test.ts` | 2 ناجحتان: جدول `docs/API.md` يطابق `API_ENDPOINTS` في الاتجاهين. |
+| `npm test` | 89 ناجحًا في 10 ملفات (عدّل `docs/API.md` فقط، بلا تغيير في شيفرة الواجهة). |
+| `node tests/ci/check-ci-workflow.mjs` / `check-delivery-docs.mjs` / `check-required-docs.mjs` / `check-progress-report.mjs` | الأJFعة كلها ناجحة (34، 54، 36، 107 فحصًا). |
+
+### المشكلات والقيود المعروفة
+
+- الـSHA المذكور في بطاقة المهمة غير موجود في المستودع؛ استُعمل رأس `main` الحقيقي `139761c` بعد التحقق منه عبر `git ls-remote` و`gh api`. هذه ملاحظة على بيانات المهمة لا على الشيفرة.
+- يعمل طلب السحب الموازي `AATM-d3daa0d6` (#51) على نفس سطح الأحداث في `backend/app/api/routes/events.py`. الوحدة المالكة هنا تحمل نقطتي السطح نفسها (`GET /api/runs/{id}/events` و`GET /api/events`) باسم `events_router`، والوحدة البديلة تعيد تصديره، لذلك أي ترتيب دمج ينتهي بroutes/‏`events.py` واحد مالك ومسار واحد مسجَّل؛ يُفضَّل إغلاق #51 بدمج هذا PR أو حذف #51.
+- تدفق الأحداث الحية يبقى ناقلًا داخل العملية (`backend/app/events/bus.py`) وليس ناقلًا متعدد النسخ؛ لم يتغيّر ذلك في هذه المهمة.
+- لم تُضَف نقطة REST جديدة، ولم يتغيّر `frontend/src/api/client.ts`، ولم يتغيّر مخطط OpenAPI؛ لذلك لا مساس بعميل الواجهة.
+
+### الخطوة التالية
+
+دفع الفرع `arena/7c55f7cc-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-90e02f15-a505-48d8-b9d8-ae8ae47bec29]`، ثم انتظار مراجعة المدير ودمج PR عند اخضرار CI. لا يُدمج PR من هذا الفرع بنفسه.

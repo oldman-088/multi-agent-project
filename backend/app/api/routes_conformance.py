@@ -18,14 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.deps import ApiErrorException, Principal, get_current_principal, require_roles
 from backend.app.core.db import get_db_session
 from backend.app.core.security import hash_token, sanitize_untrusted_content
-from backend.app.events.bus import serialize_event
 from backend.app.models import (
     Agent,
     Approval,
     AuditLog,
     BrowserDevice,
     BrowserSession,
-    Event,
     Organization,
     SystemState,
     ToolDefinition,
@@ -146,24 +144,6 @@ async def _evaluate_org_policy(
         "matched_rule": None,
         "reason": f"Allowed under autonomy level {level}",
     }
-
-
-@router.get("/api/events")
-async def list_organization_events(
-    after_sequence: int = Query(default=0, ge=0),
-    event_type: str | None = Query(default=None),
-    principal: Principal = Depends(get_current_principal),
-    session: AsyncSession = Depends(get_db_session),
-) -> list[dict[str, Any]]:
-    stmt = select(Event).where(
-        Event.organization_id == principal.organization_id,
-        Event.sequence > after_sequence,
-    )
-    if event_type is not None:
-        stmt = stmt.where(Event.event_type == event_type)
-    stmt = stmt.order_by(Event.sequence.asc(), Event.created_at.asc())
-    rows = (await session.execute(stmt)).scalars().all()
-    return [serialize_event(row) for row in rows]
 
 
 @router.post("/api/devices/pair", status_code=status.HTTP_201_CREATED)
