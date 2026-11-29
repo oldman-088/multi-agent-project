@@ -41,7 +41,7 @@ node tests/ci/check-delivery-docs.mjs
 node tests/ci/check-required-docs.mjs
 ```
 
-`npm run dev` يشغّل Vite على المنفذ 3000. للـ API شغّل Alembic ثم `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`. إعداد الوكيل في `vite.config.ts`؛ واجهة المتصفح لا تستدعي `localhost` مباشرة. لا يوجد أمر واحد موحد لتشغيل الخدمات أو compose.
+`npm run dev` يشغّل Vite على المنفذ 3000. للـ API شغّل Alembic ثم `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`. إعداد الوكيل في `vite.config.ts`؛ واجهة المتصفح لا تستدعي `localhost` مباشرة. المسار المباشر بلا Docker يبقى إدارتين منفصلتين (Vite وuvicorn)، أما كومة الحاويات فتشغَّل بأمر واحد وبلا إعداد يدوي عبر `scripts/docker-up.sh` (يولّد `.env` بقيم عشوائية ثم ينفّذ `docker compose up --build`).
 
 ## 3. بوابة الجودة المنشورة
 
