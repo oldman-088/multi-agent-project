@@ -17,7 +17,7 @@ from backend.app.connections.providers import (
 from backend.app.core.config import get_settings
 from backend.app.core.db import get_session_factory
 from backend.app.core.security import decrypt_secret
-from backend.app.events.bus import EventService, event_bus
+from backend.app.events.bus import EventService, event_bus, reset_sequence_allocator
 from backend.app.models import BrowserSession, Credential, ProviderConnection
 from backend.app.runtimes.native_react import NativeReActRuntime
 from backend.app.tools.gateway import ActionPolicyService, ToolGateway, default_tool_registry
@@ -150,4 +150,7 @@ def reset_services() -> AppServices:
     """Reinitialize in-memory bridge/bus state for isolated tests."""
     global services
     services = AppServices()
+    # Sequence high-water marks describe one database; a reset service container is
+    # only built against a fresh one, so the marks must not survive it.
+    reset_sequence_allocator()
     return services
