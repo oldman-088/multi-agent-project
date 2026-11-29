@@ -181,6 +181,7 @@ async def test_service_layer_checks_roles(integrated_env: dict[str, Any]) -> Non
             resource_access.get_approval(session, viewer, "missing", decide=True),
             resource_access.get_agent(session, viewer, "missing", write=True),
             resource_access.resolve_or_create_conversation(session, viewer, "default", write=True),
+            resource_access.resolve_or_create_conversation(session, viewer, "default"),
         ):
             with pytest.raises(HTTPException) as exc:
                 await operation

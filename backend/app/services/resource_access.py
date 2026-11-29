@@ -217,6 +217,8 @@ async def resolve_or_create_conversation(
         if existing is not None:
             return existing
 
+        # Resolving this alias may create an agent and conversation, even on GET.
+        authorize(principal, WRITE_ROLES)
         agent_stmt = (
             select(Agent)
             .where(Agent.organization_id == organization_id)

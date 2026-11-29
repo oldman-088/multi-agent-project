@@ -21,7 +21,8 @@
 - List endpoints return a JSON array (no envelope).
 - For `POST /api/runs`, an optional `conversation_id` must be a concrete ID in
   the caller's organization. The `default` alias is supported by conversation
-  message routes, but direct run creation rejects it with `422`.
+  message routes, but direct run creation rejects it with `422`. Resolving a missing
+  `default` conversation creates resources and therefore requires a write-capable role.
 
 ## Type definitions
 
