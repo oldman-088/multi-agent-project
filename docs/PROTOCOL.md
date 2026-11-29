@@ -4,6 +4,12 @@
 
 ## 1. نظرة عامة
 
+### تشغيل مدخل الجسر المحلي
+
+يشغّل `python -m integrations.browser_bridge.src.app` خادم ASGI منفصلًا على `127.0.0.1:8765` فقط. يمكن ضبط `NEXUS_BRIDGE_PORT`، و`NEXUS_BRIDGE_ALLOWED_ORIGINS` (قائمة Origins مفصولة بفواصل)، و`NEXUS_MIN_USERSCRIPT_VERSION` من البيئة. لا يقبل الجسر Origin مفقودًا أو غير مدرج؛ يجري التحقق قبل قبول WebSocket، ثم تُطابق قيمة `origin` في أول إطار HEARTBEAT مع ترويسة المصافحة. يبدأ الاتصال بإطار HEARTBEAT يتضمن `device_id` و`device_token` و`userscript_version`؛ لا تُرسل هذه القيم في سجلات التشغيل. بعد المصادقة يرد الجسر بـ `HEARTBEAT_ACK` ويعيد ACK لكل نبضة لاحقة. الإطار غير المدعوم ينتج رسالة `ERROR` من دون تنفيذ أمر.
+
+يجب أن يضبط المستخدم النص `nexus_device_id` و`nexus_device_token` بعد الاقتران. Origin الافتراضي في التطبيق هو `http://mock.local` للتطوير المحلي؛ يجب إضافة Origin المزود المحدد صراحة عبر `NEXUS_BRIDGE_ALLOWED_ORIGINS`، وليس تعطيل التحقق.
+
 يوجد مجموعتا اتصال:
 
 | المجموعة | الأطراف |urpose |
