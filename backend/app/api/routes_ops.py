@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api import state as app_state
@@ -119,13 +120,44 @@ async def decide_approval(
         else:
             raise HTTPException(status_code=422, detail="Provide decision or approve")
 
+    if row.run_id is not None:
+        engaged, stop_reason = await is_emergency_stop_engaged(session)
+        if engaged:
+            raise HTTPException(
+                status_code=423,
+                detail=f"Cannot resume while emergency stop is engaged: {stop_reason}",
+            )
+
+    # Atomically claim the pending approval so concurrent callers cannot both win
+    # and resume/execute the gated tool more than once.
     now = utc_now_iso()
-    row.status = resolved_decision
-    row.decided_by = principal.user_id
+    values: dict[str, Any] = {
+        "status": resolved_decision,
+        "decided_by": principal.user_id,
+        "decided_at": now,
+    }
     if body.reason is not None:
-        row.reason = sanitize_untrusted_content(body.reason, max_length=1000)
-    row.decided_at = now
+        values["reason"] = sanitize_untrusted_content(body.reason, max_length=1000)
+
+    claim_stmt = (
+        update(Approval)
+        .where(
+            Approval.id == approval_id,
+            Approval.organization_id == principal.organization_id,
+            Approval.status == "pending",
+        )
+        .values(**values)
+    )
+    claim_result = cast(CursorResult[Any], await session.execute(claim_stmt))
     await session.commit()
+    if (claim_result.rowcount or 0) == 0:
+        session.expire_all()
+        latest = await session.get(Approval, approval_id)
+        if latest is None or latest.organization_id != principal.organization_id:
+            raise HTTPException(status_code=404, detail="Approval not found")
+        raise HTTPException(status_code=409, detail=f"Approval is already {latest.status}")
+
+    await session.refresh(row)
 
     if row.run_id is not None:
         runtime = app_state.services.build_runtime(
@@ -138,8 +170,8 @@ async def decide_approval(
             )
         except EmergencyStopActiveError as exc:
             raise HTTPException(status_code=423, detail=str(exc)) from exc
+        await session.refresh(row)
 
-    await session.refresh(row)
     return _serialize_approval(row)
 
 
