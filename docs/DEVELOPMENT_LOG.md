@@ -55,3 +55,45 @@
 ### الخطوة التالية
 
 تشغيل مدققي الوثائق الثلاثة والاختبارات النهائية بعد إتمام النصوص، فحص `git diff` ومسارات الأسرار، ثم دفع الفرع وفتح PR واحد إلى `main` بعنوان يبدأ بالمعرّف المطلوب. لا تدمج PR من هذا الفرع.
+## جلسة 2026-11-29 — AATM-5964a0cf-f4f2-4b27-9bab-c117fbae949d
+
+### البيئة
+
+- Linux x86_64، Python `3.11.2`، Node `v22.22.3`، npm `10.9.8`، Git `2.39.5`. Docker غير مثبت.
+- أساس العمل: `main` عند `5f5dd6097e94ec2bdc6b7dde55fa7443c33e479c` (دمج PR #23). نصّ المهمة ذكر `e90f2efa618e575698ccb1195f7049da2a60a976` أساسًا؛ `git ls-remote origin` يؤكد أن رأس `main` هو `5f5dd60…`، فقِيس عليه وسُجّل الفارق في رأس التقرير.
+- نسخة العمل shallow (depth 1)؛ `npm ci` و`.venv` + `pip install -e '.[test]'` محليًا (مستثناة من Git).
+
+### العمل والقرارات
+
+- أنشأت `docs/PROGRESS_REPORT.md`: تقرير وقائعي بالعربية يعدّ طلبات السحب المدمجة (8 من 23) والمفتوحة (15)، ويحلّل سجل المهام في `docs/ORCHESTRATION.md` §5.1 (18 سجلًا: 16 ready، 1 in_progress، 1 done)، ويطابقه بحالة التنفيذ في `docs/IMPLEMENTATION_STATUS.md` ودليل القبول `docs/ACCEPTANCE.md`.
+- النسبة المعتمدة: 21.5 ÷ 30 = **72%** إكمال، والمتبقي 8.5 ÷ 30 = **28%**. قرّبت الشرائح والأوزان من جداول الحالة نفسها (Complete=1، Partial=0.5، Not started/Blocked=0) بدل اختراع وحدة.
+- عند تعارض الوثائق اعتمدت الأشد: صف «فريق متعدد العاملين» في `docs/ACCEPTANCE.md` موصوف `Complete`، لكن `orchestrator/engine.py` لا يستدعي git/gh إطلاقًا (0 مطابقة لـ `subprocess|worktree|pull request`) والمراجع/العامل الافتراضيان stub، فحُكم عليه `Partial`.
+- وثّقت تأخر سجل المهام: `AATM-7a3d63bb` (#10) و`AATM-554a885b` (#18) مدموجان وبقي الأول `ready` والثاني `in_progress`؛ و5 أعمال مدمجة غير مسجلة في السجل إطلاقًا.
+- لم أعدّل جداول الحالة نفسها؛ اقترحت تصحيحها كمهام لاحقة (§10 من التقرير)، ووثّقت أن سطر «وثائق §11 الأخرى» صار 6 من 7 بعد PR #23 (يبقى مخرَج OpenAPI).
+- أضفت بوابة `tests/ci/check-progress-report.mjs` (107 فحصًا) تعيد حساب كل رقم من الوثائق وتقارنه بالتقرير، ووصلتها بخطوة `Validate the progress report against the status documents` في وظيفة `validate`، مع فحصَين في `tests/ci/check-ci-workflow.mjs` يثبتان أن التوصيل قائم.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `bash scripts/check.sh` | `CHECK PASSED` |
+| `ruff check …` / `ruff format --check …` | `All checks passed!` / `49 files already formatted` |
+| `mypy orchestrator backend integrations` | `Success: no issues found in 45 source files` |
+| `pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py -q` | `99 passed, 1 skipped` (تخطٍّ واحد بمُبرر مُسجَّل: `NEXUS_BASE_URL` غير مضبوط) |
+| `node tests/ci/check-progress-report.mjs` | `107 passed, 0 failed` |
+| `node tests/ci/check-ci-workflow.mjs` | `34 passed, 0 failed` (كانت 32؛ +2 لفحص التوصيل الجديد) |
+| `node tests/ci/check-required-docs.mjs` / `check-delivery-docs.mjs` | `36 passed` / `60 passed` |
+| `npm run typecheck` / `npm test` / `npm run build` | بلا أخطاء / `6 files, 25 tests passed` / بناء نظيف |
+| `npm audit` | 8 ثغرات (5 moderate، 1 high، 2 critical) — لم تُعالَج في هذه المهمة |
+| `gh run view 46238044786 --json jobs` (`main` عند رأس القياس) | 4/4 وظائف `success`؛ خطوة E2E نفّذت Playwright فعلًا |
+| `npx playwright test` | لم يُشغَّل محليًا: لا نواة متصفح في البيئة |
+
+### المشكلات والقيود المعروفة
+
+- التقرير يقيس ولا يُنفّذ: لم يغيّر شفرة إنتاجية، فلا تتغير النسبة لهذا الطلب (إضافة بوابة، لا شريحة منتج).
+- سجلات CI الخام غير قابلة للتنزيل من البيئة (المضيف خارج الشبكة المسموح)، فعدد رحلات E2E مأخوذ من سجل الجلسة ونجاح خطوة التشغيل، لا من قراءة مخرَج Playwright عند رأس القياس.
+- تصنيف الطابور مبني على تقاطع مسارات `gh pr diff --name-only` مع `git ls-files`؛ هو دليل تغطية لا حكم دمج — يبقى المراجع البشري صاحب القرار.
+
+### الخطوة التالية
+
+تصحيح `docs/ORCHESTRATION.md` §5.1 (3 سجلات `done`، إضافة السجلات الخمسة الناقصة، تسجيل `blocked` لـ #6/#16/#17، توحيد نسخ Docker الثلاث)، وتصحيح سطر «وثائق §11 الأخرى» في `docs/IMPLEMENTATION_STATUS.md` §2، ثم إغلاق الطلبات المستبدَلة. لا تُدمَج هذه المهمة من الفرع الجاري.

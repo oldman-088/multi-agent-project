@@ -15,8 +15,9 @@
  *   - it has a TypeScript type-check job;
  *   - it has an E2E job that starts a local frontend + backend and runs
  *     Playwright against them;
- *   - the always-run `validate` job gates operations docs and the required
- *     SPEC §11 documentation slice, and `docs/**` is part of trigger paths;
+ *   - the always-run `validate` job gates operations docs, the required
+ *     SPEC §11 documentation slice and the progress report, and `docs/**`
+ *     is part of trigger paths;
  *   - every slice-presence guard is a valid GitHub Actions expression placed on
  *     the step that needs the slice (never on a job-level `if`).
  */
@@ -93,14 +94,24 @@ section('Operations-documentation gate', () => {
     'runs the SPEC §11 required-documents validator',
     has(content, 'node tests/ci/check-required-docs.mjs')
   );
+  check(
+    'runs the progress-report validator (numbers recomputed from the status docs)',
+    has(content, 'node tests/ci/check-progress-report.mjs')
+  );
   check('triggers on documentation changes', has(content, '"docs/**"'));
   const docsGate = content.indexOf('node tests/ci/check-delivery-docs.mjs');
+  const progressGate = content.indexOf('node tests/ci/check-progress-report.mjs');
   const validateJob = content.indexOf('\n  validate:\n');
   const typecheckJob = content.indexOf('\n  typecheck:\n');
   check(
     'the documentation gate lives in the always-run validate job (before typecheck)',
     docsGate > validateJob && (typecheckJob === -1 || docsGate < typecheckJob),
     `validate@${validateJob} docsStep@${docsGate} typecheck@${typecheckJob}`
+  );
+  check(
+    'the progress-report gate lives in the always-run validate job (before typecheck)',
+    progressGate > validateJob && (typecheckJob === -1 || progressGate < typecheckJob),
+    `validate@${validateJob} progressStep@${progressGate} typecheck@${typecheckJob}`
   );
   // The validate job must not be gated on any hashFiles/slice condition: it is
   // the job the documentation contract depends on.

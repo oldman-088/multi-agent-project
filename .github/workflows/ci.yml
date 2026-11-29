@@ -100,6 +100,11 @@ jobs:
         run: node tests/ci/check-delivery-docs.mjs
       - name: Validate required development, status, UI, deployment, and security docs
         run: node tests/ci/check-required-docs.mjs
+      # The progress report is an evidence-only document: its numbers are
+      # recomputed here from docs/IMPLEMENTATION_STATUS.md, docs/ORCHESTRATION.md
+      # and docs/ACCEPTANCE.md, so the report cannot drift from the status tables.
+      - name: Validate the progress report against the status documents
+        run: node tests/ci/check-progress-report.mjs
 
   # TypeScript gate. Guarded at STEP level on the TypeScript project file:
   # `tsc --noEmit` reads tsconfig.json, so the job only does work when a TS
