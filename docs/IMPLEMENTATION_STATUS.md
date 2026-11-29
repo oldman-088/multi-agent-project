@@ -11,8 +11,8 @@
 | Backend FastAPI entrypoint + health | Complete | `backend/app/main.py`, `backend/app/api/` | `tests/acceptance/`, `tests/test_spec_conformance.py`, CI `e2e` health wait | `/api/health` يجرب اتصال DB؛ حقل bridge فيه قيمة ثابتة `ok` ولا يثبت اتصال عملية جسر مستقلة. |
 | إعداد المالك، تسجيل الدخول والجلسات | Complete | `backend/app/api/routes_auth.py`, `backend/app/api/deps.py`, `backend/app/core/security.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | كلمات المرور Argon2id، جلسات موقعة ومخزنة ببصمة، وcookie HttpOnly/SameSite=Lax؛ لا يوجد `Secure` flag ظاهر في cookie helper، ولذلك لا يُعدّ جاهزًا للنشر خلف HTTP عام. |
 | عضوية المنظمة وRBAC والعزل بين المنظمات | Complete | `backend/app/api/deps.py`, `backend/app/models/` | `tests/test_spec_conformance.py` | تحقق اختبارات 401/403 وعزل الموارد كما هو موثق في `docs/SPEC_CONFORMANCE.md`. |
-| وكلاء CRUD وإصدارات الإعداد | Complete | `backend/app/api/routes_agents.py`, `backend/app/models/` | acceptance وspec-conformance tests | متاح عبر API وواجهة الوكلاء؛ لا يعني runtime مستقلًا لكل نوع معرف. |
-| المحادثات والتشغيلات والأحداث مع سجل DB وإعادة التشغيل | Partial | `backend/app/api/routes/events.py`, `backend/app/api/routes_runs.py`, `backend/app/services/event_service.py`, `backend/app/events/bus.py`, `backend/app/main.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | REST replay وWebSocket موجودان؛ fan-out اللحظي داخل العملية وليس ناقلًا متعدد النسخ. اختبر التوسع/الاستعادة قبل نشر متعدد العمليات. |
+| وكلاء CRUD وإصدارات الإعداد | Complete | `backend/app/api/agents.py` (المالك الوحيد), `backend/app/api/routes_agents.py` (اسم بديل), `backend/app/models/` | `tests/acceptance/test_api_agents.py`، acceptance وspec-conformance tests | متاح عبر API وواجهة الوكلاء؛ لا يعني runtime مستقلًا لكل نوع معرف. |
+| المحادثات والتشغيلات والأحداث مع سجل DB وإعادة التشغيل | Partial | `backend/app/api/chat.py`, `backend/app/api/events.py`, `backend/app/api/routes_runs.py`, `backend/app/services/event_service.py`, `backend/app/events/bus.py`, `backend/app/main.py` | `tests/acceptance/test_api_chat.py`, `tests/acceptance/test_api_events.py`, `tests/acceptance/`, `tests/test_spec_conformance.py` | REST replay وWebSocket موجودان؛ fan-out اللحظي داخل العملية وليس ناقلًا متعدد النسخ. اختبر التوسع/الاستعادة قبل نشر متعدد العمليات. |
 | Native ReAct وخدمات الأدوات/السياسات/التدقيق | Complete | `backend/app/runtimes/native_react.py`, `backend/app/tools/gateway.py`, `backend/app/api/routes_ops.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | توجد أدوات آمنة افتراضية وقرارات allow/ask/deny؛ بعض الأدوات مثل `knowledge_search` ترجع `not configured` عمدًا. |
 | إيقاف الطوارئ | Complete | `backend/app/api/routes_ops.py`, `backend/app/runtimes/native_react.py`, UI shell | `tests/test_spec_conformance.py`, frontend component tests | الحالة محفوظة في DB، تمنع أعمالًا جديدة وتدعم التفريغ/المسح وفق الصلاحية؛ لا توجد إدارة عملية/خدمة خارج التطبيق. |
 | SQLite async + Alembic schema | Complete | `backend/app/core/db.py`, `backend/alembic/` | CI `check`/`e2e`, acceptance tests | SQLite WAL مُعد. التحقق المحلي يتطلب تشغيل migrate صراحةً. |
@@ -62,20 +62,45 @@ This repository uses `backend/`, not `apps/backend/`, and retains its establishe
 flat router modules. The requested agent and run route modules correspond to
 `backend/app/api/routes_agents.py` and `backend/app/api/routes_runs.py` respectively.
 The independently mounted REST event replay router is
-`backend/app/api/routes/events.py`; WebSocket replay remains in `backend/app/main.py`.
+`backend/app/api/events.py` (the canonical owner; `backend/app/api/routes/events.py`
+re-exports it), and the WebSocket replay is implemented in the same module.
 `backend/app/services/resource_access.py` enforces role and tenant checks for these
 resources and approvals. The in-process live event bus is not a multi-process broker.
+
+## API surface ownership (AATM 90e02f15)
+
+The API contract in `docs/API.md` now has one owner per endpoint, and the three
+surfaces named by this task are served by their own modules:
+
+| Surface | Owning module | Entry point | Legacy alias |
+|---|---|---|---|
+| Agents | `backend/app/api/agents.py` | `list_agents` | `backend/app/api/routes_agents.py` |
+| Chat | `backend/app/api/chat.py` | `send_chat_message` | — (was `backend/app/api/routes_runs.py`) |
+| Events | `backend/app/api/events.py` | `stream_events` | `backend/app/api/routes/events.py` |
+
+`backend/app/api/routes_agents.py` and `backend/app/api/routes/events.py` are
+compatibility aliases that re-export the canonical routers (`router` and
+`agents_router` / `events_router`), so no historical import path breaks and no
+endpoint has a second implementation. The organization event stream
+(`GET /api/events`) moved out of `backend/app/api/routes_conformance.py` into the
+canonical events module, and the live WebSocket stream moved out of
+`backend/app/main.py` into the same module; `backend/app/main.py` only wires the
+route and delegates the socket to `backend/app/api/events.py`.
+Contract tests: `tests/acceptance/test_api_agents.py`,
+`tests/acceptance/test_api_chat.py`, `tests/acceptance/test_api_events.py`.
 
 ## API route correspondence (AATM d3daa0d6)
 
 Same `backend/` mapping as above: the requested `apps/backend/app/api/routes/events.py`
 corresponds to `backend/app/api/routes/events.py`, which is now the standalone events
-route module. It carries `events_router` — both event routes (`GET /api/runs/{id}/events`
+route module (after AATM-90e02f15 it is a compatibility alias; the canonical owner of
+both event routes is `backend/app/api/events.py`). It carries `events_router` — both event routes (`GET /api/runs/{id}/events`
 and the organization stream `GET /api/events`, each with the exclusive `after_sequence`
 replay cursor) — instead of leaving the events surface inside `routes_conformance.py` /
 `routes_runs.py`. Event creation stays in the same-transaction outbox write
 (`event_service.append_event`) that the state-changing routes perform. WebSocket replay
-remains in `backend/app/main.py`. Test suites generate every login and key per run
+moved into the same canonical events module (`backend/app/api/events.py`),
+which `backend/app/main.py` now only wires and delegates to. Test suites generate every login and key per run
 (`secrets.token_urlsafe` / `token_hex`, `base64.urlsafe_b64encode(os.urandom(32))` for
 the Fernet key; the Playwright owner login is generated in `playwright.config.ts` and
 shared via `NEXUS_E2E_OWNER_PASSWORD`), so no test carries a credential-like literal.

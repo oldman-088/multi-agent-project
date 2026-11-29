@@ -2,34 +2,29 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api import (
-    routes_agents,
+    agents,
+    chat,
+    events,
     routes_auth,
     routes_conformance,
     routes_connections,
     routes_ops,
     routes_runs,
 )
-from backend.app.api import (
-    state as app_state,
-)
-from backend.app.api.deps import SESSION_COOKIE_NAME, ApiErrorException, authenticate_raw_token
-from backend.app.api.routes.events import events_router
+from backend.app.api.deps import ApiErrorException
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.db import get_db_session, get_session_factory, init_schema
-from backend.app.events.bus import event_bus
 from backend.app.runtimes.native_react import is_emergency_stop_engaged
-from backend.app.services import resource_access
 
 
 @asynccontextmanager
@@ -37,12 +32,6 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     if getattr(application.state, "session_factory", None) is None:
         await init_schema()
     yield
-
-
-def _consume_task_result(task: asyncio.Task[Any]) -> None:
-    """Retrieve exceptions from cancelled background helper tasks to avoid warnings."""
-    if not task.cancelled():
-        task.exception()
 
 
 def _default_error_code(status_code: int) -> str:
@@ -84,10 +73,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     application.include_router(routes_auth.router)
-    application.include_router(routes_agents.router)
+    application.include_router(agents.router)
     application.include_router(routes_connections.router)
+    application.include_router(chat.router)
     application.include_router(routes_runs.router)
-    application.include_router(events_router)
+    application.include_router(events.router)
     application.include_router(routes_ops.router)
     application.include_router(routes_conformance.router)
 
@@ -104,92 +94,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.websocket("/ws/runs/{run_id}")
     async def run_events_ws(websocket: WebSocket, run_id: str) -> None:
+        """Live event stream of one run; the implementation is owned by the events surface."""
         eff_settings = settings if settings is not None else get_settings()
-        origin = websocket.headers.get("origin")
-        if origin and origin not in eff_settings.allowed_origins:
-            await websocket.close(code=4403)
-            return
-
-        query_token = websocket.query_params.get("token")
-        cookie_token = websocket.cookies.get(SESSION_COOKIE_NAME)
-        raw_token = query_token or cookie_token
-        after_seq_raw = websocket.query_params.get("after_sequence", "0")
-        after_seq = int(after_seq_raw) if after_seq_raw.isdigit() else 0
-
         override_factory = getattr(application.state, "session_factory", None)
         factory = override_factory if override_factory is not None else get_session_factory()
-        queue: asyncio.Queue[dict[str, Any]] | None = None
-        queue_task: asyncio.Task[Any] | None = None
-        recv_task: asyncio.Task[Any] | None = None
-        try:
-            async with factory() as session:
-                try:
-                    principal = await authenticate_raw_token(
-                        session,
-                        raw_token,
-                        jwt_secret=eff_settings.jwt_secret if settings is not None else None,
-                    )
-                except Exception:
-                    await websocket.close(code=4401)
-                    return
-
-                try:
-                    await resource_access.get_run(session, principal, run_id)
-                except HTTPException as exc:
-                    await websocket.close(code=4404 if exc.status_code == 404 else 4403)
-                    return
-
-                # Subscribe before reading durable replay so events emitted during
-                # replay/handshake are buffered instead of dropped, then deduped by sequence.
-                queue = event_bus.subscribe(run_id)
-                replay = await app_state.services.event_service.list_events(
-                    session,
-                    organization_id=principal.organization_id,
-                    run_id=run_id,
-                    after_sequence=after_seq,
-                )
-
-            await websocket.accept()
-            last_sent_seq = after_seq
-            for item in replay:
-                await websocket.send_json(item)
-                last_sent_seq = max(last_sent_seq, int(item["sequence"]))
-
-            while True:
-                if queue_task is None:
-                    queue_task = asyncio.create_task(queue.get())
-                if recv_task is None:
-                    recv_task = asyncio.create_task(websocket.receive())
-                done, _pending = await asyncio.wait(
-                    {queue_task, recv_task},
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if recv_task in done:
-                    msg = recv_task.result()
-                    recv_task = None
-                    if msg.get("type") == "websocket.disconnect":
-                        break
-                if queue_task in done:
-                    live_evt = queue_task.result()
-                    queue_task = None
-                    if int(live_evt.get("sequence", 0)) > last_sent_seq:
-                        await websocket.send_json(live_evt)
-                        last_sent_seq = int(live_evt["sequence"])
-        except WebSocketDisconnect:
-            pass
-        finally:
-            if queue is not None:
-                event_bus.unsubscribe(run_id, queue)
-            pending_tasks = [task for task in (queue_task, recv_task) if task is not None]
-            for task in pending_tasks:
-                task.add_done_callback(_consume_task_result)
-                if not task.done():
-                    task.cancel()
-            if pending_tasks:
-                try:
-                    await asyncio.gather(*pending_tasks, return_exceptions=True)
-                except asyncio.CancelledError:
-                    pass
+        await events.run_events_websocket(
+            websocket,
+            run_id,
+            settings=eff_settings,
+            session_factory=factory,
+            jwt_secret=eff_settings.jwt_secret if settings is not None else None,
+        )
 
     return application
 
