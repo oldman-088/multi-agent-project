@@ -27,3 +27,8 @@ frontend/dist/
 .ruff_cache/
 playwright-report/
 test-results/
+
+# The userscript bundle is a build artifact: `npm run build:userscript` (and the CI
+# userscript job) regenerate it from `integrations/userscript/src/`. The tracked source
+# of truth is `src/`, `adapters/`, and `schemas/` — never the generated bundle.
+integrations/userscript/dist/

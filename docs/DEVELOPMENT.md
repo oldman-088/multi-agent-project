@@ -35,6 +35,11 @@ npx tsc --noEmit
 npm test
 npm run build
 
+# بوابة المستخدم النص (SPEC §6 Phase 1.3)
+npm run build:userscript    # يبني integrations/userscript/dist/nexus.user.js من src/
+npm run typecheck:userscript
+npm run test:userscript     # jsdom: adapters، streaming، typed errors، reconnect، runtime E2E
+
 # فحوص workflow والوثائق (Node built-ins)
 node tests/ci/check-ci-workflow.mjs
 node tests/ci/check-delivery-docs.mjs
@@ -48,11 +53,11 @@ node tests/ci/check-required-docs.mjs
 `.github/workflows/ci.yml` يفعّل CI على Pull Requests وعلى تغييرات `docs/**` والملفات المحددة، ويحتوي:
 
 1. `validate`: مدقق workflow، مدقق RUNBOOK/DELIVERY، ومدقق الوثائق الإلزامية.
-2. `typecheck`: `npm ci` ثم `npx tsc --noEmit` و`npm test` و`npm run build` إذا كان `tsconfig.json` موجودًا.
-3. `check`: تثبيت `.[test]` ثم `bash scripts/check.sh` إذا كان السكربت موجودًا. السكربت نفسه يشغّل ruff lint/format وmypy وpytest (`tests/orchestrator`, `tests/acceptance`, `tests/test_spec_conformance.py`).
+2. `typecheck`: `npm ci` ثم `npx tsc --noEmit` و`npm test` و`npm run build` إذا كان `tsconfig.json` موجودًا، ثم `npm run build:userscript` و`npm run typecheck:userscript` و`npm run test:userscript` إذا كان `integrations/userscript/src/build.mjs` موجودًا.
+3. `check`: تثبيت `.[test]` ثم `bash scripts/check.sh` إذا كان السكربت موجودًا. السكربت نفسه يشغّل ruff lint/format وmypy وpytest (`tests/orchestrator`, `tests/acceptance`, `tests/test_spec_conformance.py`, `tests/test_browser_bridge_app.py`)، ثم يبني حزمة المستخدم النص ويشغّل عقد الجسر↔النص `tests/test_userscript_bundle.py` (يتخطّى البناء إن لم يوجد `node`).
 4. `e2e`: يكتشف الشرائح، يثبت الاعتماديات، يرحّل قاعدة البيانات، يبدأ uvicorn وVite، ينتظر `/api/health` وواجهة الويب، ثم يشغّل Playwright. المهمة تستخدم `127.0.0.1:8000`/`:3000` وقيم أسرار مؤقتة خاصة بالـ runner؛ لا تنسخها إلى أي بيئة.
 
-وجود job `e2e` في YAML لا يعني أن كل رحلة نجحت على كل commit: تقرير GitHub Checks على رأس الفرع هو المصدر للحالة الفعلية. `scripts/check.sh` لا يشغّل Playwright أو اختبار frontend؛ لهذه أوامر مستقلة أعلاه. لا يفرض المسار الحالي ESLint، axe، ترجمة المستخدم script، build userscript أو ترحيلات PostgreSQL.
+وجود job `e2e` في YAML لا يعني أن كل رحلة نجحت على كل commit: تقرير GitHub Checks على رأس الفرع هو المصدر للحالة الفعلية. `scripts/check.sh` لا يشغّل Playwright أو اختبار frontend؛ لهذه أوامر مستقلة أعلاه. لا يفرض المسار الحالي ESLint أو ترحيلات PostgreSQL؛ حزمة المستخدم النص تُبنى وتُختبر في `typecheck` وفي `scripts/check.sh`.
 
 ## 4. قواعد التغيير
 

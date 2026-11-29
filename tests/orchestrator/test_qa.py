@@ -180,6 +180,11 @@ class TestDefaultChecks:
             "tests/test_spec_compliance.py",
             "tests/test_deployment_config.py",
             "tests/test_browser_bridge_app.py",
+            # SPEC §6 Phase 1.3: the userscript ↔ bridge contract suite added with
+            # the userscript integration (AATM-7ab57eb7).
+            "tests/test_userscript_bundle.py",
+            # Tri-locale coverage, RTL correctness and accessibility conformance
+            # (docs/SPEC.md §8.2 / §9).
             "tests/test_i18n_accessibility.py",
         }
         assert tests[-1] == "-q"

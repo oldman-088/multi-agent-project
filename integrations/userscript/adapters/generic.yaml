@@ -1,0 +1,29 @@
+# Declarative adapter for a generic chat page (SPEC §6 Phase 1.3).
+#
+# Ships enabled because it targets nothing: every selector below is a broad,
+# structural description of "a chat page", and the userscript refuses to run on an
+# origin that is not in the bridge allow-list. It exists so the Connection Manager
+# wizard has a second working example of the YAML contract (docs/ADAPTERS.md §3).
+provider: generic
+origins:
+  - http://127.0.0.1:3000
+selectors:
+  input: "textarea"
+  send: "button[type='submit']"
+  stop: "button[data-action='stop']"
+  reply_container: "[data-role='assistant']"
+  generating_indicator: "[data-state='generating']"
+stop_selectors:
+  - "iframe[src*='captcha']"
+  - "[data-verification='required']"
+completion:
+  stable_ms: 400
+  timeout_ms: 45000
+capabilities:
+  streaming: partial
+  agent_mode: unsupported
+  usage_reporting: unsupported
+  failure_states:
+    - selector: "[data-verification='required']"
+      error: USER_ACTION_REQUIRED
+      page_state: needs_human

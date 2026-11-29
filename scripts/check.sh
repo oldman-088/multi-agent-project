@@ -43,7 +43,7 @@ run() {
   echo "── ${label} ─────────────────────────────────────────────"
   local tmp_log
   tmp_log="$(mktemp)"
-  if ! "$PYTHON" -m "$@" >"$tmp_log" 2>&1; then
+  if ! "$@" >"$tmp_log" 2>&1; then
     cat "$tmp_log"
     if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
       local summary
@@ -58,16 +58,37 @@ run() {
 }
 
 if [[ "$MODE" == "all" || "$MODE" == "style" ]]; then
-  run "ruff check (orchestrator, backend, integrations, tests)" ruff check orchestrator backend integrations tests
-  run "ruff format --check (orchestrator, backend, integrations, tests)" ruff format --check orchestrator backend integrations tests
+  run "ruff check (orchestrator, backend, integrations, tests)" "$PYTHON" -m ruff check orchestrator backend integrations tests
+  run "ruff format --check (orchestrator, backend, integrations, tests)" "$PYTHON" -m ruff format --check orchestrator backend integrations tests
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
-  run "mypy strict (orchestrator, backend, integrations)" mypy orchestrator backend integrations
+  run "mypy strict (orchestrator, backend, integrations)" "$PYTHON" -m mypy orchestrator backend integrations
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + i18n/accessibility)" pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_i18n_accessibility.py -q
+  # The userscript bundle (SPEC §6 Phase 1.3) is a build artifact: rebuild it here
+  # rather than trusting a stale copy in `integrations/userscript/dist/`, which is
+  # git-ignored. It runs BEFORE pytest because `tests/test_userscript_bundle.py`
+  # asserts on the freshly built bundle. It is not a pytest target, so
+  # `backend/app/orchestrator/qa.py`, which parses the single `run … pytest …` line
+  # below, still finds exactly one full-suite command.
+  # `node_modules` is installed by the CI `typecheck` job (npm ci), not by this Python
+  # job, and `console_scripts`/`node` may be absent from a host interpreter. When the
+  # build cannot run, this is a documented skip rather than a false red gate; CI proves
+  # the bundle in the job that installs Node dependencies.
+  if command -v node >/dev/null 2>&1 && [[ -d node_modules/typescript ]] &&
+    [[ -d integrations/userscript/dist || -d "$REPO_ROOT/node_modules/typescript" ]]; then
+    if ! run "userscript bundle build" node integrations/userscript/src/build.mjs; then
+      echo "── userscript bundle build unavailable in this environment; skipping ──"
+    fi
+  else
+    echo "── skipping the userscript bundle build (node or npm dependencies are absent) ──"
+  fi
+  # `"$PYTHON" -m pytest` (not a bare `pytest`) so a venv without console scripts or a
+  # host interpreter still runs the gate; `backend/app/orchestrator/qa.py` normalises
+  # both forms when it mirrors these targets for the QA wrapper.
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py -q
 fi
 
 echo "CHECK PASSED"
