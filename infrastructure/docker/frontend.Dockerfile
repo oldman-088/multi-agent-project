@@ -50,12 +50,16 @@ ENV NODE_ENV=production \
 
 WORKDIR /src
 
-COPY --from=build /src/package.json /src/package-lock.json ./
-COPY --from=build /src/vite.config.ts /src/tsconfig.json ./
+# `--chown` is not cosmetic: Vite writes its dep-cache under
+# `<root>/node_modules/.vite` (root = `frontend`), so a root-owned tree would
+# make `vite preview` die with EACCES on the first request. Chowning during the
+# copy keeps it a single layer (a `RUN chown -R` would duplicate the tree).
+COPY --chown=node:node --from=build /src/package.json /src/package-lock.json ./
+COPY --chown=node:node --from=build /src/vite.config.ts /src/tsconfig.json ./
 # `vite` itself is a devDependency (it is the server being run), so the runtime
 # stage keeps the installed tree instead of re-resolving anything.
-COPY --from=build /src/node_modules ./node_modules
-COPY --from=build /src/frontend ./frontend
+COPY --chown=node:node --from=build /src/node_modules ./node_modules
+COPY --chown=node:node --from=build /src/frontend ./frontend
 
 # `node` is the unprivileged account the official node images already define.
 USER node

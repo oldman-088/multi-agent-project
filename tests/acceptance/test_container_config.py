@@ -448,9 +448,12 @@ def test_frontend_image_builds_the_bundle_it_serves() -> None:
     assert "build" in stages and "runtime" in stages, f"unexpected stages: {stages}"
     assert re.search(r"^RUN npm ci$", text, re.MULTILINE), "install from the lockfile only"
     assert "npm run build" in text
-    assert "COPY --from=build" in text, "the runtime stage must reuse the built bundle"
+    assert "--from=build" in text, "the runtime stage must reuse the built bundle"
+    # The runtime tree must be writable by the unprivileged user: Vite writes its
+    # dep cache under the project tree, so a root-owned copy dies with EACCES.
+    assert "COPY --chown=node:node" in text, "runtime copies must be owned by `node"
     assert "vite" in text and "preview" in text
-    assert re.search(r"^COPY frontend/ \./frontend/$", text, re.MULTILINE)
+    assert re.search(r"^COPY .*frontend/ \./frontend/$", text, re.MULTILINE)
     assert "HEALTHCHECK" in text
 
 
