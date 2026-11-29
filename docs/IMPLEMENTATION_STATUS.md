@@ -55,3 +55,13 @@
 3. إكمال مشغل Browser Bridge/WebSocket وuserscript end-to-end مع mock provider، مع اختبار Origin/credential/verification/secret redaction.
 4. إضافة نشر موثق (TLS، secrets، persistence، migrations/rollback، health checks) ثم اختباره؛ لا تنشر الإعدادات المحلية الحالية كما هي.
 5. إضافة فحوص PostgreSQL، axe/RTL screenshots وOpenAPI output، ومتابعة وثائق §11 المتبقية.
+
+## API route correspondence (AATM fe0e143b)
+
+This repository uses `backend/`, not `apps/backend/`, and retains its established
+flat router modules. The requested agent and run route modules correspond to
+`backend/app/api/routes_agents.py` and `backend/app/api/routes_runs.py` respectively.
+The independently mounted REST event replay router is
+`backend/app/api/routes/events.py`; WebSocket replay remains in `backend/app/main.py`.
+`backend/app/services/resource_access.py` enforces role and tenant checks for these
+resources and approvals. The in-process live event bus is not a multi-process broker.

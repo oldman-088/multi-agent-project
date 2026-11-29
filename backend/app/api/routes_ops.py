@@ -22,6 +22,7 @@ from backend.app.runtimes.native_react import (
     engage_emergency_stop,
     is_emergency_stop_engaged,
 )
+from backend.app.services import resource_access
 from orchestrator.engine import OrchestrationEngine
 from orchestrator.manifest import ManifestError
 
@@ -73,12 +74,7 @@ async def list_approvals(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> Any:
-    stmt = (
-        select(Approval)
-        .where(Approval.organization_id == principal.organization_id)
-        .order_by(Approval.created_at.desc())
-    )
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await resource_access.list_approvals(session, principal)
     items = [_serialize_approval(row) for row in rows]
     if getattr(request.app.state, "conformance_mode", False):
         return {"items": items, "total": len(items)}
@@ -91,9 +87,7 @@ async def get_approval(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Approval, approval_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Approval not found")
+    row = await resource_access.get_approval(session, principal, approval_id)
     return _serialize_approval(row)
 
 
@@ -105,9 +99,7 @@ async def decide_approval(
     principal: Principal = Depends(require_roles("owner", "admin")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Approval, approval_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Approval not found")
+    row = await resource_access.get_approval(session, principal, approval_id, decide=True)
     if row.status != "pending":
         raise HTTPException(status_code=409, detail=f"Approval is already {row.status}")
 

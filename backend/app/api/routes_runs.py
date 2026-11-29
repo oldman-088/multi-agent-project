@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,8 +15,6 @@ from backend.app.api.deps import ApiErrorException, Principal, get_current_princ
 from backend.app.core.db import get_db_session
 from backend.app.core.security import sanitize_untrusted_content
 from backend.app.models import (
-    Agent,
-    AgentVersion,
     BrowserSession,
     Conversation,
     Event,
@@ -27,7 +25,8 @@ from backend.app.models import (
     utc_now_iso,
 )
 from backend.app.runtimes.base import EmergencyStopActiveError, RunSpec
-from backend.app.services import event_service
+from backend.app.services import event_service, resource_access
+from backend.app.services.run_access import authorize_run_creation
 
 router = APIRouter(tags=["runs", "conversations"])
 
@@ -91,81 +90,12 @@ def _serialize_run(row: Run) -> dict[str, Any]:
     }
 
 
-async def _resolve_or_create_conversation(
-    session: AsyncSession,
-    organization_id: str,
-    conversation_id: str,
-) -> Conversation:
-    if conversation_id == "default":
-        stmt = (
-            select(Conversation)
-            .where(Conversation.organization_id == organization_id)
-            .order_by(Conversation.created_at.asc())
-            .limit(1)
-        )
-        existing = (await session.execute(stmt)).scalar_one_or_none()
-        if existing is not None:
-            return existing
-
-        agent_stmt = (
-            select(Agent)
-            .where(Agent.organization_id == organization_id)
-            .order_by(Agent.created_at.asc())
-            .limit(1)
-        )
-        agent = (await session.execute(agent_stmt)).scalar_one_or_none()
-        if agent is None:
-            now = utc_now_iso()
-            agent = Agent(
-                id=new_id("agent"),
-                organization_id=organization_id,
-                name="Default Assistant",
-                goal="Assist the owner.",
-                runtime="native",
-                current_version=1,
-                created_at=now,
-                updated_at=now,
-            )
-            session.add(agent)
-            await session.flush()
-            session.add(
-                AgentVersion(
-                    id=new_id("aver"),
-                    organization_id=organization_id,
-                    agent_id=agent.id,
-                    version=1,
-                    config_json='{"name":"Default Assistant","runtime":"native"}',
-                    created_at=now,
-                )
-            )
-        conv = Conversation(
-            id=new_id("conv"),
-            organization_id=organization_id,
-            agent_id=agent.id,
-            title="General Chat",
-            created_at=utc_now_iso(),
-        )
-        session.add(conv)
-        await session.commit()
-        return conv
-
-    found = await session.get(Conversation, conversation_id)
-    if found is None or found.organization_id != organization_id:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    return found
-
-
 @router.get("/api/conversations")
 async def list_conversations(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[dict[str, Any]]:
-    stmt = (
-        select(Conversation)
-        .where(Conversation.organization_id == principal.organization_id)
-        .order_by(Conversation.created_at.asc())
-    )
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await resource_access.list_conversations(session, principal)
     return [_serialize_conversation(row) for row in rows]
 
 
@@ -175,9 +105,7 @@ async def create_conversation(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    agent = await session.get(Agent, body.agent_id)
-    if agent is None or agent.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
+    agent = await resource_access.get_agent(session, principal, body.agent_id, write=True)
     conv = Conversation(
         id=new_id("conv"),
         organization_id=principal.organization_id,
@@ -196,18 +124,8 @@ async def list_messages(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[dict[str, Any]]:
-    conv = await _resolve_or_create_conversation(
-        session, principal.organization_id, conversation_id
-    )
-    stmt = (
-        select(Message)
-        .where(
-            Message.organization_id == principal.organization_id,
-            Message.conversation_id == conv.id,
-        )
-        .order_by(Message.created_at.asc(), Message.id.asc())
-    )
-    rows = (await session.execute(stmt)).scalars().all()
+    conv = await resource_access.resolve_or_create_conversation(session, principal, conversation_id)
+    rows = await resource_access.list_messages(session, principal, conv.id)
     return [_serialize_message(row) for row in rows]
 
 
@@ -218,8 +136,8 @@ async def send_message(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    conv = await _resolve_or_create_conversation(
-        session, principal.organization_id, conversation_id
+    conv = await resource_access.resolve_or_create_conversation(
+        session, principal, conversation_id, write=True
     )
     clean_content = sanitize_untrusted_content(body.content.strip(), max_length=120_000)
     user_msg = Message(
@@ -277,12 +195,7 @@ async def list_runs(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> Any:
-    stmt = (
-        select(Run)
-        .where(Run.organization_id == principal.organization_id)
-        .order_by(Run.created_at.desc(), Run.id.desc())
-    )
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await resource_access.list_runs(session, principal)
     items = [_serialize_run(row) for row in rows]
     if getattr(request.app.state, "conformance_mode", False):
         return {"items": items, "total": len(items)}
@@ -306,9 +219,12 @@ async def create_run(
             f"Global emergency stop is engaged: {reason or 'halted'}",
         )
 
-    agent = await session.get(Agent, body.agent_id)
-    if agent is None or agent.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
+    agent = await authorize_run_creation(
+        session,
+        principal=principal,
+        agent_id=body.agent_id,
+        conversation_id=body.conversation_id,
+    )
 
     if body.directive is not None and body.prompt is None:
         clean_dir = sanitize_untrusted_content(body.directive, max_length=120_000)
@@ -369,9 +285,7 @@ async def get_run(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Run, run_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Run not found")
+    row = await resource_access.get_run(session, principal, run_id)
     max_seq = int(
         (
             await session.execute(
@@ -395,9 +309,7 @@ async def start_run_lifecycle(
             "emergency_stop_engaged",
             f"Global emergency stop is engaged: {reason or 'halted'}",
         )
-    row = await session.get(Run, run_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Run not found")
+    row = await resource_access.get_run(session, principal, run_id, write=True)
     row.status = "running"
     row.updated_at = utc_now_iso()
     evt = await event_service.append_event(
@@ -418,9 +330,7 @@ async def pause_run_lifecycle(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Run, run_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Run not found")
+    row = await resource_access.get_run(session, principal, run_id, write=True)
     row.status = "paused"
     row.updated_at = utc_now_iso()
     evt = await event_service.append_event(
@@ -441,9 +351,7 @@ async def complete_run_lifecycle(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Run, run_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Run not found")
+    row = await resource_access.get_run(session, principal, run_id, write=True)
     row.status = "completed"
     row.updated_at = utc_now_iso()
     evt = await event_service.append_event(
@@ -458,33 +366,13 @@ async def complete_run_lifecycle(
     return {**_serialize_run(row), "last_sequence": evt.sequence}
 
 
-@router.get("/api/runs/{run_id}/events")
-async def get_run_events(
-    run_id: str,
-    after_sequence: int = Query(default=0, ge=0),
-    principal: Principal = Depends(get_current_principal),
-    session: AsyncSession = Depends(get_db_session),
-) -> list[dict[str, Any]]:
-    row = await session.get(Run, run_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Run not found")
-    return await app_state.services.event_service.list_events(
-        session,
-        organization_id=principal.organization_id,
-        run_id=run_id,
-        after_sequence=after_sequence,
-    )
-
-
 @router.post("/api/runs/{run_id}/cancel")
 async def cancel_run(
     run_id: str,
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Run, run_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Run not found")
+    row = await resource_access.get_run(session, principal, run_id, write=True)
     runtime = app_state.services.build_runtime()
     await runtime.cancel(run_id)
     await session.refresh(row)
@@ -498,9 +386,7 @@ async def resume_run(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Run, run_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Run not found")
+    row = await resource_access.get_run(session, principal, run_id, write=True)
 
     if row.status == "paused" and row.checkpoint_json == "{}":
         row.status = "running"

@@ -7,13 +7,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.deps import Principal, get_current_principal, require_roles
 from backend.app.core.db import get_db_session
 from backend.app.core.security import sanitize_untrusted_content
 from backend.app.models import Agent, AgentVersion, new_id, utc_now_iso
+from backend.app.services import resource_access
 
 router = APIRouter(tags=["agents"])
 
@@ -86,12 +86,7 @@ async def list_agents(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> Any:
-    stmt = (
-        select(Agent)
-        .where(Agent.organization_id == principal.organization_id)
-        .order_by(Agent.created_at.asc())
-    )
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await resource_access.list_agents(session, principal)
     items = [_serialize_agent(row) for row in rows]
     if getattr(request.app.state, "conformance_mode", False):
         return {"items": items, "total": len(items)}
@@ -104,6 +99,7 @@ async def create_agent(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
+    resource_access.authorize(principal, resource_access.WRITE_ROLES)
     if body.runtime not in VALID_RUNTIMES:
         raise HTTPException(status_code=422, detail=f"Invalid runtime {body.runtime!r}")
     now = utc_now_iso()
@@ -155,9 +151,7 @@ async def get_agent(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Agent, agent_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
+    row = await resource_access.get_agent(session, principal, agent_id)
     return _serialize_agent(row)
 
 
@@ -168,9 +162,7 @@ async def update_agent(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    row = await session.get(Agent, agent_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
+    row = await resource_access.get_agent(session, principal, agent_id, write=True)
     if body.runtime is not None and body.runtime not in VALID_RUNTIMES:
         raise HTTPException(status_code=422, detail=f"Invalid runtime {body.runtime!r}")
 
@@ -218,9 +210,7 @@ async def delete_agent(
     principal: Principal = Depends(require_roles("owner", "admin", "member")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    row = await session.get(Agent, agent_id)
-    if row is None or row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
+    row = await resource_access.get_agent(session, principal, agent_id, write=True)
     await session.delete(row)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -232,19 +222,7 @@ async def list_agent_versions(
     principal: Principal = Depends(get_current_principal),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[dict[str, Any]]:
-    agent_row = await session.get(Agent, agent_id)
-    if agent_row is None or agent_row.organization_id != principal.organization_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
-
-    stmt = (
-        select(AgentVersion)
-        .where(
-            AgentVersion.organization_id == principal.organization_id,
-            AgentVersion.agent_id == agent_id,
-        )
-        .order_by(AgentVersion.version.asc())
-    )
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = await resource_access.list_versions(session, principal, agent_id)
     return [
         {
             "id": r.id,
