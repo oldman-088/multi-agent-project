@@ -38,6 +38,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+def _consume_task_result(task: asyncio.Task[Any]) -> None:
+    """Retrieve exceptions from cancelled background helper tasks to avoid warnings."""
+    if not task.cancelled():
+        task.exception()
+
+
 def _default_error_code(status_code: int) -> str:
     if status_code == 401:
         return "unauthenticated"
@@ -110,59 +116,77 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         override_factory = getattr(application.state, "session_factory", None)
         factory = override_factory if override_factory is not None else get_session_factory()
-        async with factory() as session:
-            try:
-                principal = await authenticate_raw_token(
-                    session,
-                    raw_token,
-                    jwt_secret=eff_settings.jwt_secret if settings is not None else None,
-                )
-            except Exception:
-                await websocket.close(code=4401)
-                return
-
-            run_row = await session.get(Run, run_id)
-            if run_row is None or run_row.organization_id != principal.organization_id:
-                await websocket.close(code=4404)
-                return
-
-            replay = await app_state.services.event_service.list_events(
-                session,
-                organization_id=principal.organization_id,
-                run_id=run_id,
-                after_sequence=after_seq,
-            )
-
-        await websocket.accept()
-        last_sent_seq = after_seq
-        for item in replay:
-            await websocket.send_json(item)
-            last_sent_seq = max(last_sent_seq, int(item["sequence"]))
-
-        queue = event_bus.subscribe(run_id)
+        queue: asyncio.Queue[dict[str, Any]] | None = None
+        queue_task: asyncio.Task[Any] | None = None
+        recv_task: asyncio.Task[Any] | None = None
         try:
+            async with factory() as session:
+                try:
+                    principal = await authenticate_raw_token(
+                        session,
+                        raw_token,
+                        jwt_secret=eff_settings.jwt_secret if settings is not None else None,
+                    )
+                except Exception:
+                    await websocket.close(code=4401)
+                    return
+
+                run_row = await session.get(Run, run_id)
+                if run_row is None or run_row.organization_id != principal.organization_id:
+                    await websocket.close(code=4404)
+                    return
+
+                # Subscribe before reading durable replay so events emitted during
+                # replay/handshake are buffered instead of dropped, then deduped by sequence.
+                queue = event_bus.subscribe(run_id)
+                replay = await app_state.services.event_service.list_events(
+                    session,
+                    organization_id=principal.organization_id,
+                    run_id=run_id,
+                    after_sequence=after_seq,
+                )
+
+            await websocket.accept()
+            last_sent_seq = after_seq
+            for item in replay:
+                await websocket.send_json(item)
+                last_sent_seq = max(last_sent_seq, int(item["sequence"]))
+
             while True:
-                queue_task = asyncio.create_task(queue.get())
-                recv_task = asyncio.create_task(websocket.receive())
-                done, pending = await asyncio.wait(
+                if queue_task is None:
+                    queue_task = asyncio.create_task(queue.get())
+                if recv_task is None:
+                    recv_task = asyncio.create_task(websocket.receive())
+                done, _pending = await asyncio.wait(
                     {queue_task, recv_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-                for task in pending:
-                    task.cancel()
                 if recv_task in done:
                     msg = recv_task.result()
+                    recv_task = None
                     if msg.get("type") == "websocket.disconnect":
                         break
                 if queue_task in done:
                     live_evt = queue_task.result()
+                    queue_task = None
                     if int(live_evt.get("sequence", 0)) > last_sent_seq:
                         await websocket.send_json(live_evt)
                         last_sent_seq = int(live_evt["sequence"])
         except WebSocketDisconnect:
             pass
         finally:
-            event_bus.unsubscribe(run_id, queue)
+            if queue is not None:
+                event_bus.unsubscribe(run_id, queue)
+            pending_tasks = [task for task in (queue_task, recv_task) if task is not None]
+            for task in pending_tasks:
+                task.add_done_callback(_consume_task_result)
+                if not task.done():
+                    task.cancel()
+            if pending_tasks:
+                try:
+                    await asyncio.gather(*pending_tasks, return_exceptions=True)
+                except asyncio.CancelledError:
+                    pass
 
     return application
 
