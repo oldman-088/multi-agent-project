@@ -1,0 +1,70 @@
+# =============================================================================
+# Docker build context exclusion — NEXUS AGENT OS
+#
+# Both images build from the repository root as context, so this single file
+# decides what can ever reach a layer. Two jobs it has to do:
+#
+#   1. Keep secrets and local state out of every image. `.env*` and `*.db*` are
+#      excluded outright (AGENTS.md §4: never bake a secret or a local DB into
+#      an artifact), and `.git` is excluded so no history/refs/config is copied.
+#   2. Keep the context small and the build deterministic: host-installed
+#      trees (`node_modules`, `.venv`, build and test output) never enter an
+#      image, because each Dockerfile installs its own dependencies from the
+#      lockfiles (`npm ci` / `pip install ".[postgres]"`).
+#
+# Note the deliberate difference from `.gitignore`: `frontend/dist` and
+# `dist/**` are excluded here so the image ALWAYS rebuilds the bundle instead of
+# reusing a stale local one, while `.env.example` is the one `.env*` file that
+# is not needed inside the image (compose reads it on the host).
+# =============================================================================
+
+# --- Version control and CI scaffolding ------------------------------------
+.git
+.gitignore
+.github
+
+# --- Secrets and local state (must never reach an image layer) --------------
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.log
+
+# --- Host toolchains and caches (the images install their own) --------------
+.venv
+venv/
+node_modules
+**/node_modules
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+.eggs
+
+# --- Build output, re-generated inside the image ---------------------------
+dist/
+dist/**
+build/
+build/**
+frontend/dist
+frontend/dist/**
+coverage
+playwright-report
+test-results
+
+# --- Tree that is not needed at runtime ------------------------------------
+# Tests and docs are validated on the host by `scripts/check.sh` and the CI
+# jobs, not by the images. Excluding them keeps the runtime context to what the
+# services actually import: `backend/`, `orchestrator/`, `integrations/`,
+# `frontend/`, `package.json`, `package-lock.json`, `pyproject.toml`,
+# `tsconfig.json`, `vite.config.ts` and `infrastructure/docker/`.
+tests
+docs
+playwright.config.ts
+integrations/userscript
+integrations/**/__tests__
