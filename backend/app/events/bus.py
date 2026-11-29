@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from collections import defaultdict
 from typing import Any
 
@@ -63,6 +64,60 @@ VALID_EVENT_TYPES: frozenset[str] = frozenset(
         "emergency_stop.cleared",
     }
 )
+
+
+# Sequence allocation (SPEC §7: ``sequence`` is monotonic per run).
+#
+# ``MAX(sequence) + 1`` is only correct for a single writer: two writers that read
+# the same maximum before either commits both compute the same next value, and the
+# second flush violates ``uq_events_run_sequence``. The high-water mark below keeps
+# every number that was already handed out — committed or still uncommitted in a
+# caller's transaction — from being handed out twice, so concurrent appenders stay
+# strictly monotonic. It is process wide because the runtime may build several
+# ``EventService`` instances over the same database.
+_SEQUENCE_LOCK = threading.Lock()
+_SEQUENCE_HIGH_WATER: dict[str, int] = {}
+
+
+def sequence_scope(run_id: str | None, organization_id: str) -> str:
+    """Return the sequence scope key: per run, or per organisation for run-less events."""
+    return f"run:{run_id}" if run_id is not None else f"org:{organization_id}"
+
+
+def reserve_sequence(scope: str, observed_max: int) -> int:
+    """Atomically reserve the next sequence number of ``scope``.
+
+    The critical section is deliberately synchronous: it only compares numbers and
+    never awaits, so it cannot interleave with another appender's reservation.
+    """
+    with _SEQUENCE_LOCK:
+        next_sequence = max(observed_max, _SEQUENCE_HIGH_WATER.get(scope, 0)) + 1
+        _SEQUENCE_HIGH_WATER[scope] = next_sequence
+        return next_sequence
+
+
+def reset_sequence_allocator() -> None:
+    """Forget every high-water mark. Only valid for a fresh database (tests)."""
+    with _SEQUENCE_LOCK:
+        _SEQUENCE_HIGH_WATER.clear()
+
+
+async def allocate_sequence(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    run_id: str | None,
+) -> int:
+    """Allocate the next durable ``sequence`` for a run (or for run-less org events)."""
+    if run_id is not None:
+        seq_stmt = select(func.coalesce(func.max(Event.sequence), 0)).where(Event.run_id == run_id)
+    else:
+        seq_stmt = select(func.coalesce(func.max(Event.sequence), 0)).where(
+            Event.organization_id == organization_id,
+            Event.run_id.is_(None),
+        )
+    observed_max = int((await session.execute(seq_stmt)).scalar_one())
+    return reserve_sequence(sequence_scope(run_id, organization_id), observed_max)
 
 
 def serialize_event(row: Event) -> dict[str, Any]:
@@ -136,10 +191,11 @@ class EventService:
         if event_type not in VALID_EVENT_TYPES:
             raise ValueError(f"Unsupported event_type {event_type!r}")
 
-        max_seq_result = await session.execute(
-            select(func.coalesce(func.max(Event.sequence), 0)).where(Event.run_id == run_id)
+        next_sequence = await allocate_sequence(
+            session,
+            organization_id=organization_id,
+            run_id=run_id,
         )
-        next_sequence = int(max_seq_result.scalar_one()) + 1
         redacted_payload = redact_secrets(payload or {})
         now = utc_now_iso()
 

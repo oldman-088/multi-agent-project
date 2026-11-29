@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.security import redact_secrets
-from backend.app.events.bus import VALID_EVENT_TYPES, event_bus, serialize_event
+from backend.app.events.bus import (
+    VALID_EVENT_TYPES,
+    allocate_sequence,
+    event_bus,
+    serialize_event,
+)
 from backend.app.models import Event, new_id, utc_now_iso
 
 
@@ -31,16 +35,11 @@ async def append_event(
         raise ValueError(f"Unsupported event_type {event_type!r}")
 
     if sequence is None:
-        if run_id is not None:
-            seq_stmt = select(func.coalesce(func.max(Event.sequence), 0)).where(
-                Event.run_id == run_id
-            )
-        else:
-            seq_stmt = select(func.coalesce(func.max(Event.sequence), 0)).where(
-                Event.organization_id == organization_id,
-                Event.run_id.is_(None),
-            )
-        next_sequence = int((await session.execute(seq_stmt)).scalar_one()) + 1
+        next_sequence = await allocate_sequence(
+            session,
+            organization_id=organization_id,
+            run_id=run_id,
+        )
     else:
         next_sequence = sequence
 
