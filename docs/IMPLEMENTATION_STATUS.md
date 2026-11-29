@@ -12,7 +12,7 @@
 | إعداد المالك، تسجيل الدخول والجلسات | Complete | `backend/app/api/routes_auth.py`, `backend/app/api/deps.py`, `backend/app/core/security.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | كلمات المرور Argon2id، جلسات موقعة ومخزنة ببصمة، وcookie HttpOnly/SameSite=Lax؛ لا يوجد `Secure` flag ظاهر في cookie helper، ولذلك لا يُعدّ جاهزًا للنشر خلف HTTP عام. |
 | عضوية المنظمة وRBAC والعزل بين المنظمات | Complete | `backend/app/api/deps.py`, `backend/app/models/` | `tests/test_spec_conformance.py` | تحقق اختبارات 401/403 وعزل الموارد كما هو موثق في `docs/SPEC_CONFORMANCE.md`. |
 | وكلاء CRUD وإصدارات الإعداد | Complete | `backend/app/api/routes_agents.py`, `backend/app/models/` | acceptance وspec-conformance tests | متاح عبر API وواجهة الوكلاء؛ لا يعني runtime مستقلًا لكل نوع معرف. |
-| المحادثات والتشغيلات والأحداث مع سجل DB وإعادة التشغيل | Partial | `backend/app/api/routes_runs.py`, `backend/app/services/event_service.py`, `backend/app/events/bus.py`, `backend/app/main.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | REST replay وWebSocket موجودان؛ fan-out اللحظي داخل العملية وليس ناقلًا متعدد النسخ. اختبر التوسع/الاستعادة قبل نشر متعدد العمليات. |
+| المحادثات والتشغيلات والأحداث مع سجل DB وإعادة التشغيل | Partial | `backend/app/api/routes/events.py`, `backend/app/api/routes_runs.py`, `backend/app/services/event_service.py`, `backend/app/events/bus.py`, `backend/app/main.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | REST replay وWebSocket موجودان؛ fan-out اللحظي داخل العملية وليس ناقلًا متعدد النسخ. اختبر التوسع/الاستعادة قبل نشر متعدد العمليات. |
 | Native ReAct وخدمات الأدوات/السياسات/التدقيق | Complete | `backend/app/runtimes/native_react.py`, `backend/app/tools/gateway.py`, `backend/app/api/routes_ops.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | توجد أدوات آمنة افتراضية وقرارات allow/ask/deny؛ بعض الأدوات مثل `knowledge_search` ترجع `not configured` عمدًا. |
 | إيقاف الطوارئ | Complete | `backend/app/api/routes_ops.py`, `backend/app/runtimes/native_react.py`, UI shell | `tests/test_spec_conformance.py`, frontend component tests | الحالة محفوظة في DB، تمنع أعمالًا جديدة وتدعم التفريغ/المسح وفق الصلاحية؛ لا توجد إدارة عملية/خدمة خارج التطبيق. |
 | SQLite async + Alembic schema | Complete | `backend/app/core/db.py`, `backend/alembic/` | CI `check`/`e2e`, acceptance tests | SQLite WAL مُعد. التحقق المحلي يتطلب تشغيل migrate صراحةً. |
@@ -65,3 +65,17 @@ The independently mounted REST event replay router is
 `backend/app/api/routes/events.py`; WebSocket replay remains in `backend/app/main.py`.
 `backend/app/services/resource_access.py` enforces role and tenant checks for these
 resources and approvals. The in-process live event bus is not a multi-process broker.
+
+## API route correspondence (AATM d3daa0d6)
+
+Same `backend/` mapping as above: the requested `apps/backend/app/api/routes/events.py`
+corresponds to `backend/app/api/routes/events.py`, which is now the standalone events
+route module. It carries `events_router` — both event routes (`GET /api/runs/{id}/events`
+and the organization stream `GET /api/events`, each with the exclusive `after_sequence`
+replay cursor) — instead of leaving the events surface inside `routes_conformance.py` /
+`routes_runs.py`. Event creation stays in the same-transaction outbox write
+(`event_service.append_event`) that the state-changing routes perform. WebSocket replay
+remains in `backend/app/main.py`. Test suites generate every login and key per run
+(`secrets.token_urlsafe` / `token_hex`, `base64.urlsafe_b64encode(os.urandom(32))` for
+the Fernet key; the Playwright owner login is generated in `playwright.config.ts` and
+shared via `NEXUS_E2E_OWNER_PASSWORD`), so no test carries a credential-like literal.
