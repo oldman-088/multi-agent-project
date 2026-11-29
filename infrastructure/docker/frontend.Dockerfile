@@ -48,6 +48,13 @@ ENV NODE_ENV=production \
     HOME=/tmp \
     API_BASE_URL=http://backend:8000
 
+# The workdir has to belong to `node` too, not just the copied trees: when the
+# config is TypeScript, Vite transpiles it and writes the temporary
+# `vite.config.ts.timestamp-*.mjs` NEXT TO `vite.config.ts`, i.e. into `/src`.
+# A root-owned `/src` makes `vite preview` die with
+# `EACCES: permission denied, open '/src/vite.config.ts.timestamp-….mjs'`
+# (exactly what the first `containers` CI run showed).
+RUN mkdir -p /src && chown node:node /src
 WORKDIR /src
 
 # `--chown` is not cosmetic: Vite writes its dep-cache under

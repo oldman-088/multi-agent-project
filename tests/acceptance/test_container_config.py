@@ -449,9 +449,16 @@ def test_frontend_image_builds_the_bundle_it_serves() -> None:
     assert re.search(r"^RUN npm ci$", text, re.MULTILINE), "install from the lockfile only"
     assert "npm run build" in text
     assert "--from=build" in text, "the runtime stage must reuse the built bundle"
-    # The runtime tree must be writable by the unprivileged user: Vite writes its
-    # dep cache under the project tree, so a root-owned copy dies with EACCES.
-    assert "COPY --chown=node:node" in text, "runtime copies must be owned by `node"
+    # The runtime stage must be writable by the unprivileged user, INCLUDING the
+    # workdir: a TS config is transpiled into `<config-dir>/vite.config.ts.timestamp-*.mjs`
+    # at start-up, so a root-owned /src kills `vite preview` with EACCES.
+    assert "COPY --chown=node:node" in text, "runtime copies must be owned by `node`"
+    assert re.search(r"^RUN mkdir -p /src && chown node:node /src$", text, re.MULTILINE), (
+        "the frontend workdir itself must belong to `node`"
+    )
+    assert text.index("chown node:node /src") < text.index("USER node"), (
+        "ownership must be fixed before the image drops privileges"
+    )
     assert "vite" in text and "preview" in text
     assert re.search(r"^COPY .*frontend/ \./frontend/$", text, re.MULTILINE)
     assert "HEALTHCHECK" in text
