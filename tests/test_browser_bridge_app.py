@@ -6,7 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from integrations.browser_bridge.protocol import CLOSE_INVALID_FRAME, CLOSE_ORIGIN_REFUSED
+from integrations.browser_bridge.protocol import (
+    CLOSE_INVALID_FRAME,
+    CLOSE_ORIGIN_REFUSED,
+    CLOSE_PROTOCOL_UNSUPPORTED,
+)
 from integrations.browser_bridge.service import LocalBrowserBridge
 from integrations.browser_bridge.src.app import create_app
 
@@ -86,8 +90,9 @@ def test_websocket_rejects_a_frame_with_mismatched_origin() -> None:
                 "origin": "https://evil.example",
             }
         )
-        with pytest.raises(Exception):
+        with pytest.raises(WebSocketDisconnect) as exc:
             socket.receive_json()
+    assert exc.value.code == CLOSE_ORIGIN_REFUSED
 
 
 def test_invalid_json_closes_with_documented_code_on_initial_frame() -> None:
@@ -133,3 +138,22 @@ def test_adapter_broken_records_only_request_id_not_untrusted_text() -> None:
     assert logs[-1]["event"] == "adapter.broken"
     assert logs[-1]["request_id"] == "req-safe"
     assert "secret-page-text-must-not-be-stored" not in repr(logs)
+
+
+def test_unsupported_protocol_version_closes_with_documented_code() -> None:
+    bridge, device_id, credential = paired_bridge()
+    client = TestClient(create_app(bridge))
+    with client.websocket_connect("/ws/bridge", headers={"Origin": ORIGIN}) as socket:
+        socket.send_json(
+            {
+                "protocol_version": "9.9",
+                "type": "HEARTBEAT",
+                "device_id": device_id,
+                "device_token": credential,
+                "userscript_version": "1.0.0",
+                "origin": ORIGIN,
+            }
+        )
+        with pytest.raises(WebSocketDisconnect) as exc:
+            socket.receive_json()
+    assert exc.value.code == CLOSE_PROTOCOL_UNSUPPORTED

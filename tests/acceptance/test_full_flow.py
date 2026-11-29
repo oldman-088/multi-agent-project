@@ -556,6 +556,11 @@ class TestBrowserBridgeProvidersAndFallbacks:
         ollama = LocalOllamaConnection(connection_id="conn_local", model="qwen2.5-coder:7b")
         caps = await ollama.capabilities()
         assert caps.native_tool_calling == "supported"
+        assert caps.usage_reporting == "unsupported"
+        ollama_result = await ollama.generate(
+            GenerationRequest(prompt="No invented usage", idempotency_key="ol-usage")
+        )
+        assert ollama_result.usage is None
         chunks = [
             c.delta
             async for c in ollama.stream(
@@ -579,10 +584,14 @@ class TestBrowserBridgeProvidersAndFallbacks:
             enabled=True,
             decrypted_api_key="sk-test-123456",
         )
+        api_caps = await enabled_api.capabilities()
+        assert api_caps.usage_reporting == "unsupported"
+        assert api_caps.native_tool_calling == "unsupported"
         api_res = await enabled_api.generate(
             GenerationRequest(prompt="Fallback target ready", idempotency_key="api-1")
         )
         assert api_res.status == "completed"
+        assert api_res.usage is None
         assert "API (gpt-4o-mini)" in api_res.content
 
         # 3. BrowserSessionConnection falls back cleanly to secondary connection on RATE_LIMITED

@@ -15,6 +15,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from integrations.browser_bridge.protocol import (
     CLOSE_BAD_CREDENTIAL,
     CLOSE_INVALID_FRAME,
+    CLOSE_ORIGIN_REFUSED,
+    CLOSE_PROTOCOL_UNSUPPORTED,
     BridgeHandshakeError,
 )
 from integrations.browser_bridge.service import LocalBrowserBridge
@@ -42,7 +44,7 @@ def create_app(bridge: LocalBrowserBridge | None = None) -> FastAPI:
         origin = socket.headers.get("origin")
         try:
             if not origin:
-                raise BridgeHandshakeError(4403, "Origin header is required")
+                raise BridgeHandshakeError(CLOSE_ORIGIN_REFUSED, "Origin header is required")
             service.validate_origin(origin)
         except BridgeHandshakeError as exc:
             await socket.close(code=exc.close_code, reason=str(exc)[:120])
@@ -61,12 +63,16 @@ def create_app(bridge: LocalBrowserBridge | None = None) -> FastAPI:
             if not isinstance(first, dict) or first.get("type") != "HEARTBEAT":
                 raise BridgeHandshakeError(CLOSE_BAD_CREDENTIAL, "First frame must be HEARTBEAT")
             if first.get("origin") != origin:
-                raise BridgeHandshakeError(4403, "Frame Origin does not match handshake Origin")
+                raise BridgeHandshakeError(
+                    CLOSE_ORIGIN_REFUSED, "Frame Origin does not match handshake Origin"
+                )
             device_id = first.get("device_id")
             token = first.get("device_token")
             version = first.get("userscript_version", "")
             if first.get("protocol_version") != "1.0":
-                raise BridgeHandshakeError(4426, "Unsupported protocol version")
+                raise BridgeHandshakeError(
+                    CLOSE_PROTOCOL_UNSUPPORTED, "Unsupported protocol version"
+                )
             if not all(isinstance(value, str) and value for value in (device_id, token, version)):
                 raise BridgeHandshakeError(CLOSE_BAD_CREDENTIAL, "Missing device credentials")
             device_id = str(device_id)
@@ -88,7 +94,9 @@ def create_app(bridge: LocalBrowserBridge | None = None) -> FastAPI:
             while True:
                 frame: Any = await receive_frame()
                 if not isinstance(frame, dict) or frame.get("protocol_version") != "1.0":
-                    await socket.close(code=4426, reason="Invalid protocol frame")
+                    await socket.close(
+                        code=CLOSE_PROTOCOL_UNSUPPORTED, reason="Invalid protocol frame"
+                    )
                     return
                 if frame.get("type") == "HEARTBEAT":
                     await socket.send_json({"protocol_version": "1.0", "type": "HEARTBEAT_ACK"})

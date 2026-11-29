@@ -48,6 +48,7 @@
 | `4403` | `CLOSE_ORIGIN_REFUSED` | `Origin` غير موجود في قائمة المسموح بها للجسر. |
 | `4404` | `CLOSE_NOT_REGISTERED` | الجهاز غير مسجل (لا يوجد `device_id` مطابق). |
 | `4408` | `CLOSE_REVOKED` | اعتماد الجهاز تم إلغاؤه. |
+| `4425` | `CLOSE_PROTOCOL_UNSUPPORTED` | إصدار بروتوكول غير مدعوم أو إطار لا يطابق إصدار البروتوكول. |
 | `4426` | `CLOSE_SCRIPT_TOO_OLD` | إصدار المستخدم النص أقل من الحد الأدنى (`NEXUS_MIN_USERSCRIPT_VERSION`، افتراضيًا `1.0.0`). |
 
 جميع الرموز معرفة في `integrations/browser_bridge/protocol.py`.
@@ -127,7 +128,7 @@
 }
 ```
 
-`device_id`, `device_token`, and `userscript_version` are required; missing fields close the accepted socket with `4401` (`Missing device credentials`). The `origin` field must exactly match the WebSocket handshake `Origin` header; a mismatch closes with `4403`. A protocol/userscript version the bridge cannot support closes with `4426`.
+`device_id`, `device_token`, and `userscript_version` are required; missing fields close the accepted socket with `4401` (`Missing device credentials`). The `origin` field must exactly match the WebSocket handshake `Origin` header; a mismatch closes with `4403`. An unsupported protocol version closes with `4425`; a userscript version below the configured minimum closes with `4426`.
 
 **`VERIFICATION_REQUIRED`** (عند اكتشاف شاشة تحقق — SPEC §5.2 hard boundary):
 ```json

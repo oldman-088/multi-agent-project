@@ -158,7 +158,7 @@ class LocalOllamaConnection:
             native_tool_calling="supported",
             structured_output="supported",
             multimodal_input="unsupported",
-            usage_reporting="supported",
+            usage_reporting="supported" if self.live_http else "unsupported",
             agent_mode="unsupported",
             max_concurrency=4,
             max_prompt_chars=64_000,
@@ -215,8 +215,6 @@ class LocalOllamaConnection:
             content = f"<think>Hidden reasoning</think>Completed using tool output: {obs}"
 
         duration_ms = max(1, int((time.perf_counter() - started) * 1000))
-        prompt_tokens = max(1, len(request.prompt.split()))
-        completion_tokens = max(1, len(content.split())) if content else 1
         return GenerationResult(
             request_id=f"req_{secrets.token_hex(8)}",
             connection_id=self.id,
@@ -225,7 +223,7 @@ class LocalOllamaConnection:
             status="completed",
             content=content,
             duration_ms=duration_ms,
-            usage={"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
+            usage=None,
             tool_calls=tool_calls,
         )
 
@@ -241,7 +239,11 @@ class LocalOllamaConnection:
 
 
 class OpenAICompatibleConnection:
-    """OpenAI-compatible API connection — disabled by default per SPEC §5.1 & §6 Phase 2.4."""
+    """Temporary deterministic OpenAI-compatible connection simulator.
+
+    This does not call a remote API. Capabilities and token usage are therefore not
+    claimed; replace the simulator with a real provider transport before production.
+    """
 
     def __init__(
         self,
@@ -272,13 +274,13 @@ class OpenAICompatibleConnection:
 
     async def capabilities(self) -> ConnectionCapabilities:
         return ConnectionCapabilities(
-            streaming="supported",
-            native_tool_calling="supported",
-            structured_output="supported",
-            multimodal_input="partial",
-            usage_reporting="supported",
+            streaming="unsupported",
+            native_tool_calling="unsupported",
+            structured_output="unsupported",
+            multimodal_input="not_verified",
+            usage_reporting="unsupported",
             agent_mode="unsupported",
-            max_concurrency=8,
+            max_concurrency=1,
             max_prompt_chars=128_000,
         )
 
@@ -299,10 +301,7 @@ class OpenAICompatibleConnection:
             status="completed",
             content=content,
             duration_ms=duration_ms,
-            usage={
-                "prompt_tokens": max(1, len(request.prompt.split())),
-                "completion_tokens": max(1, len(content.split())),
-            },
+            usage=None,
         )
 
     async def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]:
