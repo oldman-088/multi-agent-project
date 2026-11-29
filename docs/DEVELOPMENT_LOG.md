@@ -40,7 +40,8 @@
 | `node tests/ci/check-required-docs.mjs` | نجاح: 36 فحصًا، تشمل المسارات الثمانية، الأقسام الأساسية، الروابط النسبية، مؤشرات الأسرار. |
 | `.venv/bin/python -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py -q -rs` | 99 passed، و1 skipped: `NEXUS_BASE_URL is not set; no live backend to probe (recorded skip)`. |
 | `npx playwright test` | لم يُشغّل في هذه الجلسة؛ لا نتيجة E2E محلية مسجلة. |
-| `gh run watch 46236120537 --exit-status` (PR #22، commit `7b47d9f`) | نجاح: jobs `validate`, `typecheck`, `check`, `e2e` كلها passed؛ E2E أبلغ **18 passed**. ملاحظة غير حاجبة من Actions: actions الحالية تعلن deprecation لـ Node.js 20 ويجري تشغيلها الآن على Node.js 24. |
+| `gh run watch 46236120537 --exit-status` (PR #22، commit `7b47d9f`) | نجاح: jobs `validate`, `typecheck`, `check`, `e2e` كلها passed؛ E2E أبلغ **18 passed**. |
+| `gh run watch 46236255828 --exit-status` (PR #22، commit `fe5d02f`) | نجاح: jobs `validate`, `typecheck`, `check`, `e2e` كلها passed؛ E2E أبلغ **18 passed**. ملاحظة Actions غير حاجبة: بعض actions تعلن deprecation لـ Node.js 20 ويجري تشغيلها الآن على Node.js 24. |
 
 **تنبيه نتيجة skip:** الاختبار الوحيد المتخطى هو smoke test اختياري يحتاج `NEXUS_BASE_URL` لخادم backend حي. لم يكن خادم حي مُهيأ في هذه الجلسة؛ سبب التخطي معلن في مخرجات الاختبار.
 
