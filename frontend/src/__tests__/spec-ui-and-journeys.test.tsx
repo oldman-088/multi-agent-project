@@ -127,8 +127,10 @@ describe('Integrated UI journeys across App shell', () => {
     expect(document.documentElement.getAttribute('dir')).toBe('rtl');
 
     await userEvent.type(screen.getByTestId('email-input'), 'owner@example.com');
-    await userEvent.type(screen.getByTestId('password-input'), 'StrongPass123!');
-    await userEvent.type(screen.getByTestId('confirm-password-input'), 'StrongPass123!');
+    // Generated so the test file never carries a credential-like literal.
+    const formPassword = `pw-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+    await userEvent.type(screen.getByTestId('password-input'), formPassword);
+    await userEvent.type(screen.getByTestId('confirm-password-input'), formPassword);
     await userEvent.click(screen.getByTestId('create-account-button'));
 
     expect(await screen.findByTestId('command-center-heading')).toBeInTheDocument();

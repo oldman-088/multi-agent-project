@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Any
 
 import httpx
@@ -24,6 +25,7 @@ async def test_tenant_isolation_and_viewer_denials(integrated_env: dict[str, Any
     client: httpx.AsyncClient = integrated_env["client"]
     owner, _ = await bootstrap_owner(client)
     owner_headers = auth_headers(owner)
+    viewer_login = secrets.token_urlsafe(18)
     agent_response = await client.post(
         "/api/agents", headers=owner_headers, json={"name": "Private", "goal": "Test"}
     )
@@ -49,7 +51,7 @@ async def test_tenant_isolation_and_viewer_denials(integrated_env: dict[str, Any
         headers=owner_headers,
         json={
             "email": "viewer@example.invalid",
-            "password": "ViewerPassword123!",
+            "password": viewer_login,
             "role": "viewer",
         },
     )
@@ -57,7 +59,7 @@ async def test_tenant_isolation_and_viewer_denials(integrated_env: dict[str, Any
     client.cookies.clear()
     login = await client.post(
         "/api/auth/login",
-        json={"email": "viewer@example.invalid", "password": "ViewerPassword123!"},
+        json={"email": "viewer@example.invalid", "password": viewer_login},
     )
     assert login.status_code == 200
     viewer = auth_headers(login.json()["token"])
@@ -67,7 +69,7 @@ async def test_tenant_isolation_and_viewer_denials(integrated_env: dict[str, Any
         json={
             "organization_name": "Other",
             "email": "other@example.invalid",
-            "password": "OtherPassword123!",
+            "password": secrets.token_urlsafe(18),
         },
     )
     assert registered.status_code == 201

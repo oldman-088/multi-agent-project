@@ -24,7 +24,7 @@ from backend.app.api import (
     state as app_state,
 )
 from backend.app.api.deps import SESSION_COOKIE_NAME, ApiErrorException, authenticate_raw_token
-from backend.app.api.routes import events
+from backend.app.api.routes.events import events_router
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.db import get_db_session, get_session_factory, init_schema
 from backend.app.events.bus import event_bus
@@ -87,7 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(routes_agents.router)
     application.include_router(routes_connections.router)
     application.include_router(routes_runs.router)
-    application.include_router(events.router)
+    application.include_router(events_router)
     application.include_router(routes_ops.router)
     application.include_router(routes_conformance.router)
 

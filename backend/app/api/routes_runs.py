@@ -1,4 +1,4 @@
-"""Conversations, chat messages, runs, event outbox timeline, and Live Browser resume routes."""
+"""Conversations, chat messages, runs, and Live Browser resume routes."""
 
 from __future__ import annotations
 
