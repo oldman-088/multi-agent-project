@@ -31,9 +31,9 @@ fi
 
 MODE="${1:-all}"
 case "$MODE" in
-  all|style|types|tests) ;;
+  all|style|types|tests|audit) ;;
   *)
-    echo "usage: scripts/check.sh [all|style|types|tests]" >&2
+    echo "usage: scripts/check.sh [all|style|types|tests|audit]" >&2
     exit 2
     ;;
 esac
@@ -88,7 +88,31 @@ if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
   # `"$PYTHON" -m pytest` (not a bare `pytest`) so a venv without console scripts or a
   # host interpreter still runs the gate; `backend/app/orchestrator/qa.py` normalises
   # both forms when it mirrors these targets for the QA wrapper.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py -q
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + dependency audit)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_dependency_audit.py -q
+fi
+
+if [[ "$MODE" == "all" || "$MODE" == "audit" ]]; then
+  # Dependency audit gate (AATM-c8ad7611): records the audit state in
+  # build/dependency-audit/ and fails on critical/high advisories that are not
+  # covered by a live entry in tests/ci/dependency-audit-baseline.json. A Python
+  # finding without a published severity blocks too (pip-audit reports none, so
+  # the gate fails closed). `SKIP_AUDIT=1` is the documented offline opt-out.
+  #
+  # The npm half reads `node_modules`: `npm audit` reports zero findings on an
+  # uninstalled tree, so run `npm ci` first for a meaningful frontend result. The
+  # CI `dependencies` job does exactly that before calling this gate and is where
+  # frontend detection is proven; here a missing tree is announced, never silent.
+  if [[ "${SKIP_AUDIT:-0}" == "1" ]]; then
+    echo "── dependency audit ─────────────────────────────────────────────"
+    echo "SKIPPED (SKIP_AUDIT=1)"
+  elif [[ -f "$REPO_ROOT/scripts/dependency_audit.py" ]]; then
+    echo "── dependency audit (npm audit + pip-audit, critical/high gate) ─────────"
+    if [[ ! -d "$REPO_ROOT/node_modules" ]]; then
+      echo "NOTE: node_modules is absent; run 'npm ci' for a meaningful npm audit"
+    fi
+    "$PYTHON" "$REPO_ROOT/scripts/dependency_audit.py" \
+      --python "$PYTHON" --report-dir build/dependency-audit
+  fi
 fi
 
 echo "CHECK PASSED"

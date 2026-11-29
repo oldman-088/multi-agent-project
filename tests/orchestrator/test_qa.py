@@ -186,6 +186,9 @@ class TestDefaultChecks:
             # Tri-locale coverage, RTL correctness and accessibility conformance
             # (docs/SPEC.md §8.2 / §9).
             "tests/test_i18n_accessibility.py",
+            # The dependency-audit gate's own tests (AATM-c8ad7611) run inside the
+            # same single full-suite command, so this mirror must list them too.
+            "tests/test_dependency_audit.py",
         }
         assert tests[-1] == "-q"
 

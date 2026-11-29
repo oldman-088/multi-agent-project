@@ -28,6 +28,7 @@
 | `mypy` | `>=1.8` | فحص الأنواع الثابت. |
 | `types-PyYAML` | `>=6.0.12` | أنواع باكنج لـ PyYAML. |
 | `types-jsonschema` | `>=4.22.0` | أنواع باكنج لـ jsonschema. |
+| `pip-audit` | `>=2.10.1` | أداة تدقيق ثغرات تبعيات Python التي تستخدمها بوابة `scripts/dependency_audit.py`. أُضيفت إلى extra الاختبار كي يكفي `pip install -e ".[test]"` لتشغيل البوابة. |
 
 ## 3. الواجهة الأمامية (Node) — تبعيات الإنتاج (`package.json`)
 
@@ -134,3 +135,56 @@ npm install vitest@^5.1.2 vite@^8.4.0 @vitejs/plugin-react@^6.3.0 react-router-d
 يُفحص ترخيص كل اعتماد قبل الإضافة (SPEC §3.4). الاعتمادات أعلاه مرخصة بشكل متساهل (MIT/BSD/Apache) بشكل شائع، ولكن يجب التحقق من ملف LICENSE لكل حزمة عند النشر. لا يُنسخ كود مصدري من أي اعتماد؛ تُستخدم جميعها كحزم (راجع `docs/SOURCE_CODE_REUSE_AUDIT.md`).
 
 لا توجد أسرار ولا قيم مباشرة حية في هذا المستند.
+
+## 9. البوابة الآلية لتدقيق الثغرات — ثغرة الخلفية المتبقية (AATM-c8ad7611)
+
+> تكملة للقسم 5: القسم 5 أغلق ثغرات **الواجهة الأمامية** الثماني على `main` (وهي النسخ
+> المعتمدة هنا: `vite@^8.4.0`، `vitest@^5.1.2`، `@vitejs/plugin-react@^6.3.0`،
+> `react-router-dom@^7.18.7`) ولم يتناول **الخلفية** ولا وجود بوابة تدقيق آلية في CI.
+> هذا القسم يسجل ما بقي من نطاق المهمة `AATM-c8ad7611`.
+
+### 9.1 الأمر والحالة
+
+```bash
+bash scripts/dependency-audit.sh        # الواجهة الأمامية + الخلفية
+bash scripts/check.sh audit             # نفس البوابة داخل مسار الفحص
+```
+
+- **الواجهة الأمامية:** `npm audit --json` على `package-lock.json` (الرسم الذي يثبّته `npm ci` فعلًا).
+- **الخلفية:** `pip-audit` على مجموعة المتطلبات المستخرجة من `pyproject.toml`: `[project].dependencies` + كل extras (`test`, `postgres`) + **`[build-system].requires`**. إدراج متطلب البناء مقصود: `setuptools` تبعية حقيقية للتوزيعة، وهي الثغرة الوحيدة المتبقية في الخلفية.
+
+| النظام | قبل | بعد |
+|---|---|---|
+| الواجهة الأمامية (`npm audit`) | 8 (2 critical, 1 high, 5 moderate) — أُغلقت في القسم 5 | **0** |
+| الخلفية — تبعيات `pyproject.toml` + extras | 0 | **0** |
+| الخلفية — متطلب البناء `setuptools>=68` (المثبَّت 66.1.1) | **7 نتائج**: `PYSEC-2025-49`، `PYSEC-2026-1918`، `PYSEC-2026-3447`، `GHSA-xmj3-9gf7-h52w` | **0** بعد رفع الحد إلى `setuptools>=84.1.0` |
+
+**0 ثغرات حرجة أو عالية الخطورة** في تبعيات الواجهة الأمامية أو الخلفية بعد العلاج (0 critical، 0 high).
+
+### 9.2 العلاج في الخلفية
+
+| الحزمة | من | إلى | السبب |
+|---|---|---|---|
+| `setuptools` (متطلب بناء) | `>=68` | `>=84.1.0` | `CVE-2025-47273`/`PYSEC-2025-49` (تجاوز مسار في `PackageIndex`)، `CVE-2024-6345`، و`GHSA-xmj3-9gf7-h52w` (كتابة `__init__.py` خارج مسار التثبيت على Windows). `84.1.0` أول إصدار يغلق آخر تنبيه. |
+| `pip-audit` (extra `test`) | — | `>=2.10.1` | الأداة نفسها، كي يكفي `pip install -e ".[test]"` لتشغيل البوابة في CI وعلى جهاز المطور. |
+
+**لم يتغيّر أي شرط في تبعيات إنتاج Python** (`fastapi`, `uvicorn`, `pydantic`, `sqlalchemy`, `aiosqlite`, `alembic`, `argon2-cffi`, `cryptography`, `httpx`, `pyyaml`, `jsonschema`). ولا تغيير في أي تبعية إنتاج Node.
+
+### 9.3 قاعدة الفشل
+
+- أي ثغرة npm بدرجة **critical** أو **high** تفشل البوابة (exit 1). الدرجات `moderate`/`low` تُسجَّل ولا تحجب.
+- `pip-audit` **لا يصدر درجة خطورة**، لذلك تُعامَل كل نتيجة Python كحاجزة (fail closed) بدلًا من افتراض أنها منخفضة — أشد من «critical/high فقط» عمدًا.
+- الاستثناء الوحيد هو قيد حيّ في `tests/ci/dependency-audit-baseline.json` يحمل `reason` و`reviewed` و`expires`؛ انتهاء `expires` يُلغي التغطية فتعود البوابة حمراء. القائمة فارغة اليوم.
+- إن تعذّر تشغيل التدقيق (لا شبكة، أداة مفقودة، مخرَج غير قابل للتحليل) تخرج البوابة بالرمز `2` وتفشل: لا نجاح صامت. للعمل دون شبكة محليًا: `SKIP_AUDIT=1`.
+- كل تشغيل يكتب `build/dependency-audit/report.json` و`report.md` (مُستثنى من git) ويُرفع كأثر CI في مهمة `dependencies`، فتكون الحالة **دليلًا مسجَّلًا** لا ادعاء.
+
+### 9.4 النتائج الفعلية لهذه الجلسة
+
+| الأمر | النتيجة |
+|---|---|
+| `npm ci` | 141 حزمة، `found 0 vulnerabilities` |
+| `npm audit` | `found 0 vulnerabilities` |
+| `pip-audit` على متطلبات `pyproject.toml` | `No known vulnerabilities found` |
+| `bash scripts/dependency-audit.sh` | `verdict: PASS` — 0 critical / 0 high / 0 moderate / 0 low / 0 unknown |
+| `python -m pytest tests/test_dependency_audit.py` | 30 اختبارًا ناجحًا |
+| `node tests/ci/check-dependency-audit.mjs` | 74 فحصًا، 0 فشل |

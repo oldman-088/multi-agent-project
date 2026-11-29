@@ -1,0 +1,15 @@
+{
+  "_documentation": [
+    "Accepted dependency-audit findings (see docs/DEPENDENCY_AUDIT.md §6).",
+    "scripts/dependency_audit.py fails on every critical/high npm advisory and on every",
+    "pip-audit finding that is not listed in `accepted`. An entry is a dated acceptance",
+    "of a known risk, not a mute button: `reason` explains why the risk is acceptable,",
+    "`reviewed` records when it was assessed, and `expires` records when it must be",
+    "re-reviewed. An expired entry stops suppressing anything, so the gate turns red",
+    "again instead of accepting the risk forever.",
+    "Keep this list empty whenever possible. Never paste a token, DSN or live credential."
+  ],
+  "version": 1,
+  "updated": "2026-11-29",
+  "accepted": []
+}

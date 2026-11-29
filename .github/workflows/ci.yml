@@ -118,6 +118,11 @@ jobs:
         run: node tests/ci/check-delivery-docs.mjs
       - name: Validate required development, status, UI, deployment, and security docs
         run: node tests/ci/check-required-docs.mjs
+      # The dependency-audit gate itself needs the registry, so the always-run
+      # job only validates that the gate is wired (scripts, check.sh, manifest
+      # pins, baseline shape, the `dependencies` CI job, and the audit doc).
+      - name: Validate the dependency-audit gate wiring
+        run: node tests/ci/check-dependency-audit.mjs
       # The progress report is an evidence-only document: its numbers are
       # recomputed here from docs/IMPLEMENTATION_STATUS.md, docs/ORCHESTRATION.md
       # and docs/ACCEPTANCE.md, so the report cannot drift from the status tables.
@@ -190,6 +195,50 @@ jobs:
       - name: Run the project check script
         if: ${{ hashFiles('scripts/check.sh') != '' }}
         run: bash scripts/check.sh
+
+  # Dependency-audit gate (AATM-c8ad7611): audits the frontend lockfile
+  # (`npm audit`) and the backend requirement set (`pip-audit` against
+  # pyproject.toml, build requirements included) and FAILS on any critical/high
+  # advisory that is not covered by a live entry in
+  # `tests/ci/dependency-audit-baseline.json`. The audit state is uploaded as an
+  # artifact on every run, green or red, so the recorded state is evidence
+  # rather than a claim. Both steps are guarded at STEP level with hashFiles
+  # (never a job-level `if`), and no new NEXUS_* variable is introduced.
+  dependencies:
+    name: Dependencies (audit gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Node 22 to match the `engines` floor in package.json: Vite 8 / vitest 5
+      # require >=22.12, and `npm ci` must not fail on an engine mismatch.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the audit tool (pip-audit)
+        if: ${{ hashFiles('scripts/dependency_audit.py') != '' }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install "pip-audit>=2.10.1"
+      # `npm audit` inspects the installed tree, so the shipped lockfile is
+      # installed first — without this the frontend half of the gate is blind.
+      - name: Install the frontend dependency graph (lockfile as shipped)
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        run: npm ci
+      - name: Run the dependency audit gate
+        if: ${{ hashFiles('scripts/dependency_audit.py') != '' }}
+        run: bash scripts/dependency-audit.sh
+      - name: Upload the audit state record
+        if: ${{ always() && hashFiles('scripts/dependency_audit.py') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: build/dependency-audit/
+          if-no-files-found: warn
+          retention-days: 30
 
   # Named merge gate for the orchestration slice: runs the `run_qa_checks`
   # function (backend/app/orchestrator/qa.py) — ruff check, ruff format
