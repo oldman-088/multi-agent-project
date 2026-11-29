@@ -68,11 +68,27 @@ def _all_pytest_targets_from_check_script() -> tuple[str, ...]:
         if not line.lstrip().startswith("run "):
             continue
         tokens = shlex.split(line)
-        if len(tokens) >= 4 and tokens[0] == "run" and tokens[2] == "pytest":
-            targets = tuple(tokens[3:])
-            if targets and targets[-1] == "-q":
-                targets = targets[:-1]
-            matches.append(targets)
+        if len(tokens) < 4 or tokens[0] != "run":
+            continue
+        # The check script may spell the module invocation either way; both mean the
+        # same command, and `"$PYTHON" -m pytest` is the portable form because it does
+        # not depend on the interpreter's console scripts being on PATH.
+        # `shlex` does not expand variables, so an interpreter token appears literally
+        # as `$PYTHON`; either spelling selects the next token as the module name.
+        interpreter = tokens[2]
+        is_interpreter = interpreter.startswith("$") or interpreter.endswith("python")
+        if interpreter == "pytest":
+            target_start = 3
+        elif is_interpreter and len(tokens) >= 5 and tokens[3] == "-m" and tokens[4] == "pytest":
+            target_start = 5
+        elif is_interpreter and len(tokens) >= 4 and tokens[3] == "pytest":
+            target_start = 4
+        else:
+            continue
+        targets = tuple(tokens[target_start:])
+        if targets and targets[-1] == "-q":
+            targets = targets[:-1]
+        matches.append(targets)
     if len(matches) != 1 or not matches[0]:
         raise RuntimeError(
             f"expected one full-suite pytest command in {script_path}, found {len(matches)}"

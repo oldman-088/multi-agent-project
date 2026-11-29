@@ -161,6 +161,24 @@
 }
 ```
 
+### 6.1.1 إطارات المستخدم النص المُنفَّذة في `integrations/userscript/src/`
+
+الحزمة المبنية من `integrations/userscript/src/` (وهي المصدر؛ `nexus_bridge.user.js` بقي كنسخة أولية منفصلة) ترسل الإطارات التالية، وكلها `protocol_version: "1.0"` (يفرضها `src/security/schema.ts`):
+
+| الإطار | الحقول | متى |
+|---|---|---|
+| `HEARTBEAT` | `device_id`, `device_token`, `userscript_version`, `origin`, `state` | عند كل فتح مقبس، ثم كل `intervalMs` (افتراضي 15s). |
+| `PAGE_STATE` | `state`, `generating`, `stop_selectors_present`, `title`, `url` | بعد كل تغيّر طور وعند كل إعادة فتح. |
+| `GET_ADAPTER` | `provider` | عند كل فتح/إعادة فتح، ليصدر الجسر أحدث دليل. |
+| `RESPONSE_DELTA` | `request_id`, `delta`, `characters` | أثناء التوليد، لكل تغيّر في حاوية الرد عبر `MutationObserver`. |
+| `RESPONSE` | `response` (الكائن الكامل في §6.2) | مرة واحدة فقط لكل طلب، من مدير الطلبات (`onResponse` هو المسار الوحيد للخادم). |
+| `ADAPTER_BROKEN` | `request_id`, `reason` (محدود، بلا مُنتقي ولا نص صفحة) | عند فشل `SELECTOR_NOT_FOUND` أو رفض دليل ورد من الجسر. |
+| `VERIFICATION_REQUIRED` | `request_id: null`, `reason` | عند `USER_ACTION_REQUIRED`: تعيد السيطرة للإنسان ولا تتفاعل مع التحقق. |
+
+الأخطاء المنمّطة الثمانية (`SELECTOR_NOT_FOUND`, `SEND_FAILED`, `GENERATION_TIMEOUT`, `SESSION_EXPIRED`, `RATE_LIMITED`, `USER_ACTION_REQUIRED`, `TOOL_CALL_LIMIT`, `UNCERTAIN_SUBMISSION`) تُنقل إمّا كـ `RESPONSE.error.code` أو كإطار `EVENT` بالحقل `code`. `UNCERTAIN_SUBMISSION` تُرسل مرة واحدة فقط ولا يُعاد الإرسال تلقائيًا أبدًا (`src/core/request-manager.ts`).
+
+`GET_ADAPTER` ليس إطارًا مُنفَّذًا في `integrations/browser_bridge/src/app.py` بعد: الجسر الحالي يتجاهل الإطارات غير المعروفة بردّ `ERROR {code: "UNSUPPORTED_FRAME"}`، لذلك يعمل المستخدم النص بالدليل المُضمَّن في الحزمة (المطابق لدليل الجسر `mock`) حتى يُضاف الإطار إلى الجسر.
+
 ### 6.2 الجسر → الواجهة الخلفية (استجابة طبيعية)
 
 `NormalizedBridgeResponse` (SPEC §6 Phase 1.5):

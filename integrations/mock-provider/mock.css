@@ -1,0 +1,133 @@
+/*
+ * Mock provider styling (SPEC §6 Phase 1.2).
+ * Deliberately plain: the userscript must never depend on visual styling, only on
+ * the selectors declared in adapters/mock.yaml.
+ * Logical properties only, so the page is correct in LTR and RTL alike (AGENTS.md §6).
+ */
+:root {
+  color-scheme: light dark;
+  --mock-border: #c9ced6;
+  --mock-surface: #ffffff;
+  --mock-muted: #4a5361;
+  --mock-accent: #1f5fbf;
+  --mock-warn: #8a3b00;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: #f4f6f9;
+  color: #131721;
+}
+
+.mock-shell {
+  max-inline-size: 60rem;
+  margin-inline: auto;
+  padding-block: 1.5rem;
+  padding-inline: 1rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.mock-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mock-title {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.mock-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.mock-label {
+  font-size: 0.85rem;
+  color: var(--mock-muted);
+}
+
+.mock-transcript {
+  min-block-size: 12rem;
+  background: var(--mock-surface);
+  border: 1px solid var(--mock-border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+
+.assistant-reply {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.generating-spinner {
+  color: var(--mock-accent);
+  font-weight: 600;
+}
+
+.session-expired-banner,
+.rate-limit-banner,
+.tool-limit-banner,
+.error-banner,
+.manual-verification-wall,
+.login-wall,
+.captcha-challenge {
+  border: 1px dashed var(--mock-warn);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  color: var(--mock-warn);
+}
+
+.mock-composer {
+  display: grid;
+  gap: 0.5rem;
+  background: var(--mock-surface);
+  border: 1px solid var(--mock-border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+
+textarea {
+  inline-size: 100%;
+  font: inherit;
+  padding: 0.5rem;
+  border: 1px solid var(--mock-border);
+  border-radius: 0.375rem;
+}
+
+.mock-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--mock-border);
+  background: var(--mock-surface);
+  cursor: pointer;
+}
+
+#send-button {
+  background: var(--mock-accent);
+  border-color: var(--mock-accent);
+  color: #ffffff;
+}
+
+.mock-agent-mode {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+[hidden] {
+  display: none !important;
+}
