@@ -1,4 +1,12 @@
+import { randomBytes } from 'node:crypto';
+
 import { defineConfig, devices } from '@playwright/test';
+
+// Generated once per run in the runner process and shared through the
+// environment: the journeys share one initialized database across projects and
+// worker restarts, so the owner login must agree everywhere while never being a
+// committed credential (AGENTS.md secret-protection rule).
+process.env.NEXUS_E2E_OWNER_PASSWORD ??= `pw-${randomBytes(12).toString('hex')}`;
 
 /**
  * Playwright configuration for the NEXUS AGENT OS core user journey tests.

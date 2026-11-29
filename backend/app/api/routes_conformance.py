@@ -1,4 +1,4 @@
-"""Spec-conformance routes for events, devices/tabs, tool gateway, policy, audit, & kill-switch."""
+"""Spec-conformance routes for devices/tabs, tool gateway, policy, audit, & kill-switch."""
 
 from __future__ import annotations
 

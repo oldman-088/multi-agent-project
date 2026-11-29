@@ -10,7 +10,8 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3000';
 const API_BASE = process.env.API_BASE_URL ?? 'http://127.0.0.1:8000';
 const OWNER_EMAIL = 'owner@example.com';
-const OWNER_PASSWORD = 'StrongPass123!';
+// Supplied by playwright.config.ts (generated per run — never a committed credential).
+const OWNER_LOGIN = process.env.NEXUS_E2E_OWNER_PASSWORD ?? '';
 
 async function apiJson(
   request: APIRequestContext,
@@ -47,11 +48,11 @@ async function ensureAuthenticatedSession(
   const authRes = initialized
     ? await apiJson(request, 'POST', '/api/auth/login', {
         email: OWNER_EMAIL,
-        password: OWNER_PASSWORD,
+        password: OWNER_LOGIN,
       })
     : await apiJson(request, 'POST', '/api/auth/setup', {
         email: OWNER_EMAIL,
-        password: OWNER_PASSWORD,
+        password: OWNER_LOGIN,
       });
 
   expect(authRes.ok, `Auth bootstrap failed with ${authRes.status}`).toBeTruthy();
@@ -92,15 +93,15 @@ test.describe('Journey 1 — First run: owner account creation & auth guard', ()
       await expect(page.getByTestId('first-run-heading')).toBeVisible();
 
       await page.getByTestId('email-input').fill(OWNER_EMAIL);
-      await page.getByTestId('password-input').fill(OWNER_PASSWORD);
-      await page.getByTestId('confirm-password-input').fill(OWNER_PASSWORD);
+      await page.getByTestId('password-input').fill(OWNER_LOGIN);
+      await page.getByTestId('confirm-password-input').fill(OWNER_LOGIN);
       await page.getByTestId('create-account-button').click();
     } else {
       await page.goto('/login');
       await expect(page.getByTestId('login-heading')).toBeVisible();
 
       await page.getByTestId('email-input').fill(OWNER_EMAIL);
-      await page.getByTestId('password-input').fill(OWNER_PASSWORD);
+      await page.getByTestId('password-input').fill(OWNER_LOGIN);
       await page.getByTestId('login-button').click();
     }
 

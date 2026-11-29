@@ -30,9 +30,11 @@ Exercises the complete integrated system end-to-end across:
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -89,11 +91,8 @@ async def integrated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any
     """Provision an isolated SQLite WAL database and full FastAPI application."""
     db_file = tmp_path / "acceptance_nexus.db"
     monkeypatch.setenv("NEXUS_DATABASE_URL", f"sqlite+aiosqlite:///{db_file}")
-    monkeypatch.setenv("NEXUS_JWT_SECRET", "acceptance-secret-key-not-for-prod-0123456789")
-    monkeypatch.setenv(
-        "NEXUS_ENCRYPTION_KEY",
-        "zZV4k3J1q0l9nQ7mYb8sC2dF5gH6jK0lM4nO9pQ1rS3tU=",
-    )
+    monkeypatch.setenv("NEXUS_JWT_SECRET", secrets.token_urlsafe(48))
+    monkeypatch.setenv("NEXUS_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
     await dispose_engine()
     reset_services()
     await init_schema()
@@ -115,7 +114,7 @@ async def integrated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any
 async def bootstrap_owner(client: httpx.AsyncClient) -> tuple[str, dict[str, Any]]:
     resp = await client.post(
         "/api/auth/setup",
-        json={"email": "owner@nexus.local", "password": "StrongOwnerPassword123!"},
+        json={"email": "owner@nexus.local", "password": secrets.token_urlsafe(18)},
     )
     assert resp.status_code == 201, resp.text
     body = resp.json()
@@ -185,7 +184,7 @@ class TestFoundationAuthRbacAndSecurity:
         # Duplicate setup is rejected with 409 Conflict
         dup = await client.post(
             "/api/auth/setup",
-            json={"email": "attacker@nexus.local", "password": "StrongPassword123!"},
+            json={"email": "attacker@nexus.local", "password": secrets.token_urlsafe(18)},
         )
         assert dup.status_code == 409
 
@@ -197,7 +196,7 @@ class TestFoundationAuthRbacAndSecurity:
         # Invalid login fails with 401
         bad_login = await client.post(
             "/api/auth/login",
-            json={"email": "owner@nexus.local", "password": "WrongPassword999!"},
+            json={"email": "owner@nexus.local", "password": secrets.token_urlsafe(18)},
         )
         assert bad_login.status_code == 401
 
@@ -253,7 +252,7 @@ class TestFoundationAuthRbacAndSecurity:
         client: httpx.AsyncClient = integrated_env["client"]
         token, _ = await bootstrap_owner(client)
 
-        raw_secret = "sk-nexus-super-secret-token-987654"
+        raw_secret = f"sk-{secrets.token_hex(20)}"
         res = await client.post(
             "/api/connections",
             headers=auth_headers(token),
@@ -285,7 +284,7 @@ class TestFoundationAuthRbacAndSecurity:
         # env:VAR_NAME indirection & redaction
         assert validate_credential_ref("env:OPENAI_API_KEY") == "OPENAI_API_KEY"
         with pytest.raises(SecurityViolationError):
-            validate_credential_ref("sk-raw-secret-key")
+            validate_credential_ref(raw_secret)
 
         redacted = redact_secrets({"api_key": raw_secret, "msg": f"Bearer {raw_secret}"})
         assert redacted["api_key"] == REDACTED_PLACEHOLDER
@@ -318,7 +317,7 @@ class TestFoundationAuthRbacAndSecurity:
             json={
                 "organization_name": "Second Tenant Org",
                 "email": "owner-b@nexus.local",
-                "password": "StrongPasswordB123!",
+                "password": secrets.token_urlsafe(18),
             },
         )
         assert org_b_res.status_code == 201
@@ -570,8 +569,9 @@ class TestBrowserBridgeProvidersAndFallbacks:
         assert "Local model" in "".join(chunks)
 
         # 2. OpenAICompatibleConnection disabled by default, succeeds once explicitly enabled
+        mock_api_key = f"sk-{secrets.token_hex(20)}"
         disabled_api = OpenAICompatibleConnection(
-            connection_id="conn_api_off", enabled=False, decrypted_api_key="sk-test-123456"
+            connection_id="conn_api_off", enabled=False, decrypted_api_key=mock_api_key
         )
         with pytest.raises(PermissionError):
             await disabled_api.generate(
@@ -582,7 +582,7 @@ class TestBrowserBridgeProvidersAndFallbacks:
             connection_id="conn_api_on",
             model="gpt-4o-mini",
             enabled=True,
-            decrypted_api_key="sk-test-123456",
+            decrypted_api_key=mock_api_key,
         )
         api_caps = await enabled_api.capabilities()
         assert api_caps.usage_reporting == "unsupported"

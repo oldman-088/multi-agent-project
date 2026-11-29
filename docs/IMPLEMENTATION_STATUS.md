@@ -62,7 +62,8 @@ This repository uses `backend/`, not `apps/backend/`, and retains its establishe
 flat router modules. The requested agent and run route modules correspond to
 `backend/app/api/routes_agents.py` and `backend/app/api/routes_runs.py` respectively.
 The independently mounted REST event replay router is
-`backend/app/api/routes/events.py`; WebSocket replay remains in `backend/app/main.py`.
+`backend/app/api/events.py` (the canonical owner; `backend/app/api/routes/events.py`
+re-exports it), and the WebSocket replay is implemented in the same module.
 `backend/app/services/resource_access.py` enforces role and tenant checks for these
 resources and approvals. The in-process live event bus is not a multi-process broker.
 
@@ -87,3 +88,19 @@ canonical events module, and the live WebSocket stream moved out of
 route and delegates the socket to `backend/app/api/events.py`.
 Contract tests: `tests/acceptance/test_api_agents.py`,
 `tests/acceptance/test_api_chat.py`, `tests/acceptance/test_api_events.py`.
+
+## API route correspondence (AATM d3daa0d6)
+
+Same `backend/` mapping as above: the requested `apps/backend/app/api/routes/events.py`
+corresponds to `backend/app/api/routes/events.py`, which is now the standalone events
+route module (after AATM-90e02f15 it is a compatibility alias; the canonical owner of
+both event routes is `backend/app/api/events.py`). It carries `events_router` — both event routes (`GET /api/runs/{id}/events`
+and the organization stream `GET /api/events`, each with the exclusive `after_sequence`
+replay cursor) — instead of leaving the events surface inside `routes_conformance.py` /
+`routes_runs.py`. Event creation stays in the same-transaction outbox write
+(`event_service.append_event`) that the state-changing routes perform. WebSocket replay
+moved into the same canonical events module (`backend/app/api/events.py`),
+which `backend/app/main.py` now only wires and delegates to. Test suites generate every login and key per run
+(`secrets.token_urlsafe` / `token_hex`, `base64.urlsafe_b64encode(os.urandom(32))` for
+the Fernet key; the Playwright owner login is generated in `playwright.config.ts` and
+shared via `NEXUS_E2E_OWNER_PASSWORD`), so no test carries a credential-like literal.

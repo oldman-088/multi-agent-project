@@ -289,7 +289,7 @@
 | `.venv/bin/python -m pytest tests/acceptance/test_api_agents.py` | 8 ناجحة: ملكية المسار، 401، الشكل والترتيب، عزل المستأجر، غلاف conformance، استدعاء `list_agents` مباشرة، وصلاحية `viewer`. |
 | `.venv/bin/python -m pytest tests/acceptance/test_api_chat.py` | 10 ناجحة: ملكية المسار، 401، الشكل الموثق، حفظ الرسالة وربط التشغيل، `pending_approval_id`، الاسم المستعار `default`، عزل المستأجر (404)، 403 لـ`viewer`، 423 عند إيقاف الطوارئ. |
 | `.venv/bin/python -m pytest tests/acceptance/test_api_events.py` | 8 ناجحة: ملكية المسار، 401، شكل الحدث وترتيبه، المؤشر الحصري بلا تكرار ولا فجوة، عزل المستأجر، تدفق المنظمة مع مرشّح `event_type`، وWebSocket (رفض بلا مصادقة + إعادة تشغيل من المؤشر). |
-| `PYTHON="$PWD/.venv/bin/python" bash scripts/check.sh` | «CHECK PASSED»: ruff + format + mypy strict + pytest = 438 ناجحًا، 1 متخطى، 4 xfail (منها 26 اختبارًا جديدًا لهذه المهمة). |
+| `PYTHON="$PWD/.venv/bin/python" bash scripts/check.sh` | «CHECK PASSED»: ruff + format + mypy strict + pytest = 469 ناجحًا، 1 متخطى، 4 xfail (بعد دمج `main`؛ منها 26 اختبارًا جديدًا لهذه المهمة). |
 | `.venv/bin/python -m ruff check orchestrator backend integrations tests` و`ruff format --check` | «All checks passed» و«89 files already formatted». |
 | `.venv/bin/python -m mypy orchestrator backend integrations` | «Success: no issues found in 57 source files». |
 | `npx vitest run frontend/src/api/client-contract.test.ts` | 2 ناجحتان: جدول `docs/API.md` يطابق `API_ENDPOINTS` في الاتجاهين. |
@@ -302,6 +302,12 @@
 - يعمل طلب السحب الموازي `AATM-d3daa0d6` (#51) على نفس سطح الأحداث في `backend/app/api/routes/events.py`. الوحدة المالكة هنا تحمل نقطتي السطح نفسها (`GET /api/runs/{id}/events` و`GET /api/events`) باسم `events_router`، والوحدة البديلة تعيد تصديره، لذلك أي ترتيب دمج ينتهي بroutes/‏`events.py` واحد مالك ومسار واحد مسجَّل؛ يُفضَّل إغلاق #51 بدمج هذا PR أو حذف #51.
 - تدفق الأحداث الحية يبقى ناقلًا داخل العملية (`backend/app/events/bus.py`) وليس ناقلًا متعدد النسخ؛ لم يتغيّر ذلك في هذه المهمة.
 - لم تُضَف نقطة REST جديدة، ولم يتغيّر `frontend/src/api/client.ts`، ولم يتغيّر مخطط OpenAPI؛ لذلك لا مساس بعميل الواجهة.
+
+### دمج `main` بعد فتح الطلب
+
+- أثناء العمل دمج المدير `AATM-d3daa0d6` (#51) الذي يملك سطح الأحداث في `backend/app/api/routes/events.py`. دُمج `main` في هذا الفرع وحُلَّت التعارضات باتجاه «مالك واحد»: `backend/app/api/events.py` يبقى المالك الوحيد لنقطتي السطح (`GET /api/runs/{id}/events` و`GET /api/events`)، و`backend/app/api/routes/events.py` اسم بديل يعيد تصدير `events_router`، و`backend/app/main.py` يربط المسار ويفوّض فقط.
+- باختبارات #51 نفسها (`tests/acceptance/test_events_routes.py`, 8 اختبارات) نجحت على الوحدة المالكة الجديدة دون تعديل؛ ومعها اختبارات هذه المهمة: 30 ناجحًا في الملفات الأربعة.
+- `docs/IMPLEMENTATION_STATUS.md`: أُبقي قسم `AATM d3daa0d6` مع تحديثه ليشير إلى الوحدة المالكة الجديدة.
 
 ### الخطوة التالية
 

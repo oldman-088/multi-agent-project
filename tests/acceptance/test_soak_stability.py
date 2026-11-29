@@ -27,7 +27,10 @@ WAL database over repeated mixed cycles to catch long-lived degradations:
 from __future__ import annotations
 
 import asyncio
+import base64
 import gc
+import os
+import secrets
 import statistics
 import time
 import tracemalloc
@@ -61,7 +64,6 @@ from backend.app.services.event_service import append_event
 
 ORIGIN = {"origin": "http://127.0.0.1:3000"}
 OWNER_EMAIL = "soak-owner@nexus.local"
-OWNER_PASSWORD = "StrongSoakPassword123!"
 
 
 # ---------------------------------------------------------------------------
@@ -74,8 +76,8 @@ async def soak_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> AsyncItera
     """Isolated WAL database + initialized application with one owner account."""
     db_file = tmp_path / "acceptance_soak.db"
     monkeypatch.setenv("NEXUS_DATABASE_URL", f"sqlite+aiosqlite:///{db_file}")
-    monkeypatch.setenv("NEXUS_JWT_SECRET", "acceptance-soak-secret-not-for-prod-0123456789")
-    monkeypatch.setenv("NEXUS_ENCRYPTION_KEY", "zZV4k3J1q0l9nQ7mYb8sC2dF5gH6jK0lM4nO9pQ1rS3tU=")
+    monkeypatch.setenv("NEXUS_JWT_SECRET", secrets.token_urlsafe(48))
+    monkeypatch.setenv("NEXUS_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
 
     await dispose_engine()
     reset_services()
@@ -86,7 +88,7 @@ async def soak_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> AsyncItera
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         setup = await client.post(
             "/api/auth/setup",
-            json={"email": OWNER_EMAIL, "password": OWNER_PASSWORD},
+            json={"email": OWNER_EMAIL, "password": secrets.token_urlsafe(18)},
         )
         assert setup.status_code == 201, setup.text
         token = str(setup.json()["token"])
