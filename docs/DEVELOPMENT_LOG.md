@@ -1,5 +1,47 @@
 # سجل التطوير — NEXUS AGENT OS
 
+## جلسة 2026-11-29 — AATM-2a595187-527e-43aa-8305-7ca57faccc86
+
+### البيئة
+
+- النظام: Linux x86_64 (`e2b.local`)؛ Node.js `v22.22.3`؛ npm `10.9.8`.
+- الفرع: `arena/ddaad3c3-multi-agent-project`، أساسه `5f5dd6097e94ec2bdc6b7dde55fa7443c33e479c` على `main`.
+- لم يُشغّل Playwright محليًا (لا متصفح في هذه الجلسة)؛ كل نتائج E2E أدناه غير مسجلة.
+
+### العمل والقرارات
+
+- أضفت حزمة فحص وصول آلمي على `axe-core` في `frontend/src/__tests__/accessibility.test.tsx` تغطي كل الصفحات الموجودة في هذه الشريحة (Command Center، First-Run، Login، Chat، Agents، Connections، Runs مع لوحة المتصفح الحي، Approvals) باللغات الثلاث `ar`/`en`/`fa`، وفي حالات البيانات الممتلئة والفارغة والخطأ والسمة الفاتحة، مع تراكبات لوحة الأوامر وقائمة اللغة.
+- بوابة القبول: لا انتهاكات `critical` أو `serious` على قواعد WCAG 2.0/2.1/2.2 A+AA. عُرّفت في `frontend/src/test/axe.ts` مع رسائل فشل تسمّي اللغة والرحلة والعقدة.
+- jsdom لا يرسم الصفحة، لذا `color-contrast` يبقى «incomplete» دائمًا. استبدلته بفحص حتمي للتباين على قيم `--nx-*` الحقيقية في `frontend/src/styles.css` (4.5:1) لكل سمة، مع تعليق صريح أن فحص axe الحقيقي للتباين يعمل في E2E على متصفح فعلي (SPEC §9).
+- أصلحت الانتهاكات التي كشفها الفحص بدل تعطيل القواعد:
+  - `.modal-backdrop` كان `role="dialog"` بلا اسم → مكوّن `CommandPalette` بـ `aria-labelledby`، ومصيدة تركيز (Tab يلتف داخل الحوار)، وإرجاع التركيز إلى زر الفتح عند كل إغلاق.
+  - علامة `nav` في الرأس أصبحت مسماة بـ `mainNavigation`، وأُزيل `nav` الثاني من الصفحة الرئيسية (كان يسبب `landmark-unique`).
+  - فتح الخط الزمني في صفحة Runs كان `onClick` على `<li>` غير قابل للوصول بلوحة المفاتيح → زر حقيقي `open-timeline-button` مع `aria-expanded`، وقائمة الأحداث صارت مسماة بعنوان خاص بالتشغيل.
+  - تباين السمة الداكنة: `--nx-accent-contrast` أصبح `#08101f` (5.34:1 على الشاشة بدل 3.56:1 للأبيض) و`--nx-danger` أصبح `#ef5f63` (5.26:1 كنص على `--nx-surface`، 5.87:1 كخلفية مع نص داكن). لم أستخدم خيار النص الأبيض لأنه يهبط إلى 3.91:1.
+- أضفت دردشة قصيرة للمفاتيح في Command Center (`KeyboardShortcutsPanel`) وربطت `Alt+T` بتبديل السمة فعليًا، لأن واجهة المفاتيح كانت مذكورة في SPEC §8.2 بلا مرجع مرئي.
+- أضفت `axe-core` كاعتمادية تطوير فقط (لا شيء في زمن التشغيل). ملفات جديدة: `frontend/src/test/axe.ts`، `frontend/src/components/CommandPalette.tsx`، `frontend/src/components/KeyboardShortcutsPanel.tsx`، `frontend/src/pages/CommandCenter.tsx` (مستخرج من `App.tsx`).
+- كل طلبات الرحلات تمر عبر `frontend/src/api/client.ts`، والاختبار يسجّل كل URL ويؤكد مطابقته لـ `API_ENDPOINTS` المشتقة من `docs/API.md`.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `npm test` | نجاح: 7 ملفات، 70 اختبارًا (منها 45 في `accessibility.test.tsx`). |
+| `npx tsc --noEmit` | نجاح، بلا أخطاء. |
+| `node tests/ci/check-ci-workflow.mjs` | نجاح: 32 فحصًا. |
+| `node tests/ci/check-delivery-docs.mjs` | نجاح: 60 فحصًا. |
+| `node tests/ci/check-required-docs.mjs` | نجاح: 36 فحصًا. |
+
+### المشكلات والقيود المعروفة
+
+- فحص التباين في jsdom رياضي/حتمي على قيم الرموز فقط؛ لا يقيس التباين الفعلي بعد التركيب (شفافية، تدرجات، رموز متجاورة). فحص axe داخل Playwright لم يُشغّل في هذه الجلسة.
+- `npm run build` لم يُشغّل في هذه الجلسة؛ CI job `typecheck` يشغّله.
+- بعض النصوص الإنجليزية مضمّنة في الصفحات (`Loading agents…`, `Retry`) وليست في القاموس؛ لم أترجمها لأن ذلك خارج نطاق هذه المهمة، والفحص الآلي لا يفشل عليها.
+
+### الخطوة التالية
+
+تشغيل `npm run build` محليًا، ثم دفع الفرع وفتح PR واحد إلى `main` بعنوان يبدأ بمعرّف المهمة. لا تدمج PR من هذا الفرع.
+
 ## جلسة 2026-11-29 — AATM-2d29eada-d6d4-4a95-9cbc-fceb8aceccf5
 
 ### البيئة

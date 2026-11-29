@@ -1,105 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { NavLink, Route, Routes } from 'react-router-dom';
 import { apiClient, type AuthUser } from './api/client';
+import { CommandPalette } from './components/CommandPalette';
 import { UiPreferencesProvider, useUiPreferences } from './i18n/context';
 import { AgentsPage } from './pages/Agents';
 import { ApprovalsPage } from './pages/Approvals';
 import { ChatPage } from './pages/Chat';
+import { CommandCenter } from './pages/CommandCenter';
 import { ConnectionsPage } from './pages/Connections';
 import { FirstRunPage } from './pages/FirstRun';
 import { RunsPage } from './pages/Runs';
 
-interface KpiCounts {
-  agents: number;
-  runs: number;
-  pendingApprovals: number;
-  pairedDevices: number;
-}
-
-function Dashboard({ authenticated }: { authenticated: boolean }) {
-  const { t } = useUiPreferences();
-  const [counts, setCounts] = useState<KpiCounts>({
-    agents: 0,
-    runs: 0,
-    pendingApprovals: 0,
-    pairedDevices: 0,
-  });
-
-  useEffect(() => {
-    if (!authenticated || typeof apiClient.listAgents !== 'function') return;
-    let active = true;
-    void (async () => {
-      try {
-        const [agents, runs, approvals, devices] = await Promise.all([
-          apiClient.listAgents(),
-          apiClient.listRuns(),
-          apiClient.listApprovals(),
-          apiClient.listBrowserDevices(),
-        ]);
-        if (!active) return;
-        setCounts({
-          agents: agents.length,
-          runs: runs.length,
-          pendingApprovals: approvals.filter((a) => a.status === 'pending').length,
-          pairedDevices: devices.filter((d) => !d.revoked).length,
-        });
-      } catch {
-        // leave default zero counts when unauthenticated
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [authenticated]);
-
-  return (
-    <section data-testid="dashboard-page" className="page">
-      <h1 data-testid="command-center-heading">{t('commandCenterHeading')}</h1>
-      <p>{t('commandCenterSubtitle')}</p>
-
-      <div className="kpi-grid">
-        <div className="card" data-testid="kpi-agents">
-          <span>{t('kpiAgents')}</span>
-          <strong>{counts.agents}</strong>
-        </div>
-        <div className="card" data-testid="kpi-runs">
-          <span>{t('kpiRuns')}</span>
-          <strong>{counts.runs}</strong>
-        </div>
-        <div className="card" data-testid="kpi-approvals">
-          <span>{t('kpiPendingApprovals')}</span>
-          <strong>{counts.pendingApprovals}</strong>
-        </div>
-        <div className="card" data-testid="kpi-devices">
-          <span>{t('kpiPairedDevices')}</span>
-          <strong>{counts.pairedDevices}</strong>
-        </div>
-      </div>
-
-      <nav className="app-nav">
-        <Link to="/chat" data-testid="nav-chat">
-          {t('navChat')}
-        </Link>
-        <Link to="/agents" data-testid="nav-agents">
-          {t('navAgents')}
-        </Link>
-        <Link to="/connections" data-testid="nav-connections">
-          {t('navConnections')}
-        </Link>
-        <Link to="/runs" data-testid="nav-runs">
-          {t('navRuns')}
-        </Link>
-        <Link to="/approvals" data-testid="nav-approvals">
-          {t('navApprovals')}
-        </Link>
-      </nav>
-    </section>
-  );
-}
-
 function AppShellInner() {
   const { locale, setLocale, theme, toggleTheme, t } = useUiPreferences();
-  const navigate = useNavigate();
 
   const [initialized, setInitialized] = useState<boolean | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -135,11 +48,32 @@ function AppShellInner() {
     };
   }, []);
 
+  // Focus is returned to the element that opened the palette however it closes
+  // (Escape, Ctrl/⌘+K, the Close button, or navigating from the palette), so
+  // keyboard operation never drops the user at the top of the document.
+  const paletteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const paletteWasOpen = useRef(false);
+
+  useEffect(() => {
+    if (paletteWasOpen.current && !paletteOpen) {
+      paletteTriggerRef.current?.focus();
+    }
+    paletteWasOpen.current = paletteOpen;
+  }, [paletteOpen]);
+
+  const closePalette = useCallback(() => {
+    setPaletteOpen(false);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (event.altKey && event.key.toLowerCase() === 't') {
+        // Alt+T toggles the theme — documented in the Keyboard Shortcuts panel.
+        event.preventDefault();
+        toggleTheme();
       } else if (event.key === 'Escape') {
         setPaletteOpen(false);
         setLangMenuOpen(false);
@@ -147,7 +81,7 @@ function AppShellInner() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [toggleTheme]);
 
   const handleToggleEmergencyStop = useCallback(async () => {
     try {
@@ -173,7 +107,7 @@ function AppShellInner() {
         }}
       />
     ) : (
-      <Dashboard authenticated={Boolean(user)} />
+      <CommandCenter authenticated={Boolean(user)} />
     );
 
   return (
@@ -183,7 +117,7 @@ function AppShellInner() {
       </a>
 
       <header className="app-header">
-        <nav className="app-nav">
+        <nav className="app-nav" aria-label={t('mainNavigation')}>
           <NavLink to="/" data-testid="nav-dashboard">
             {t('navDashboard')}
           </NavLink>
@@ -206,9 +140,12 @@ function AppShellInner() {
 
         <div className="header-controls">
           <button
+            ref={paletteTriggerRef}
             type="button"
             className="btn-secondary"
             data-testid="command-palette-trigger"
+            aria-haspopup="dialog"
+            aria-keyshortcuts="Control+K Meta+K"
             onClick={() => setPaletteOpen(true)}
           >
             {t('commandPalette')} (Ctrl+K)
@@ -218,6 +155,7 @@ function AppShellInner() {
             type="button"
             className="btn-secondary"
             data-testid="theme-toggle"
+            aria-keyshortcuts="Alt+T"
             onClick={toggleTheme}
           >
             {theme === 'dark' ? t('themeLight') : t('themeDark')}
@@ -291,61 +229,13 @@ function AppShellInner() {
         </div>
       )}
 
-      {paletteOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          data-testid="command-palette-dialog"
-        >
-          <div className="modal-panel">
-            <h2>{t('commandPalette')}</h2>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                setPaletteOpen(false);
-                navigate('/chat');
-              }}
-            >
-              {t('navChat')}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                setPaletteOpen(false);
-                navigate('/agents');
-              }}
-            >
-              {t('navAgents')}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                setPaletteOpen(false);
-                navigate('/connections');
-              }}
-            >
-              {t('navConnections')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(false)}
-              data-testid="close-palette-button"
-            >
-              {t('closePalette')}
-            </button>
-          </div>
-        </div>
-      )}
+      {paletteOpen && <CommandPalette onClose={closePalette} />}
 
       <main id="main-content">
         <Routes>
           <Route path="/" element={homeElement} />
-          <Route path="/dashboard" element={<Dashboard authenticated={Boolean(user)} />} />
-          <Route path="/command-center" element={<Dashboard authenticated={Boolean(user)} />} />
+          <Route path="/dashboard" element={<CommandCenter authenticated={Boolean(user)} />} />
+          <Route path="/command-center" element={<CommandCenter authenticated={Boolean(user)} />} />
           <Route
             path="/login"
             element={

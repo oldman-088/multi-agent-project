@@ -47,7 +47,7 @@ and a real SQLite (WAL) database in-process. Only the *connections* of SPEC §4.
 | §13.4 | The bridge never touches cookies / never rotates identity / never touches the verification screen | Requires the bridge and userscript (not started) | — |
 | §3.1 | Terms notice on first browser transport enable | Backend terms-acknowledgement flow is covered by the backend suite | `tests/test_backend_spec.py::test_browser_connection_requires_terms_acknowledgement` |
 | §2/§9 | PostgreSQL 16 parity | Needs a PostgreSQL server; CI runs the same suite against PostgreSQL | `.github/workflows/backend.yml` → `pytest (PostgreSQL 16)` |
-| §8 | GUI / RTL / i18n / axe conformance | Frontend is owned by another worker and is not on `main` yet | — |
+| §8 | GUI / RTL / i18n / axe conformance | Frontend slice now exists on `main`; the axe/WCAG run is jsdom-based, so post-render contrast and Playwright axe are still open | `frontend/src/__tests__/accessibility.test.tsx` (all pages, ar/en/fa, no critical/serious), `frontend/src/__tests__/spec-ui-and-journeys.test.tsx` |
 | §9 | E2E journeys (Playwright) against the running app | Needs a browser runtime and the frontend | — |
 
 ## How to run
