@@ -211,10 +211,6 @@
 - `PERMISSIONS.md` يوثّق كل `@match`/`@grant`/`@connect`، و`tests/test_userscript_bundle.py` يفشل إن لم يُوثَّق أي منها.
 - `dist/nexus.user.js` أثر بناء (مُستثنى في `.gitignore`)؛ CI يبنيه قبل الاختبار، والبصمة والـ YAML المضمّن مُتحقَّق منهما في `tests/test_userscript_bundle.py`.
 
-### الاختبارات والنتائج
-
-| الأمر | النتيجة الفعلية |
-|---|---|
 | `npm run test:userscript` | نجاح: 6 ملفات، **104 اختبارًا**. |
 | `npm run typecheck:userscript` | نجاح، بلا أخطاء. |
 | `npm run build:userscript` | نجاح: حزمة من 17 وحدة مع دليلي `generic` و`mock`. |
@@ -236,3 +232,36 @@
 ### الخطوة التالية
 
 دفع الفرع وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-7ab57eb7-828d-4170-8709-5b1dd1c30646]`. لا دمج من هذا الفرع.
+
+## جلسة 2026-11-29 — AATM-d6454199-662b-4daa-af99-831e9c4f2a20
+
+### البيئة
+
+- المستودع `oldman-088/multi-agent-project`، فرع العمل `arena/ec8b1901-multi-agent-project` مبني على `24793a6` (رأس `main`).
+- Python 3.11.2 داخل `.venv` مع `pip install -e ".[test]"`. لا Docker في بيئة التنفيذ؛ اختبارات الحاويات تعمد ألا تحتاج Docker (عقود ثابتة + docker وهمي في PATH).
+
+### العمل والقرارات
+
+- إنشاء `Dockerfile` في الجذر: مرآة مطابقة بايتًا لـ`infrastructure/docker/backend.Dockerfile` (المسار الذي تبنيه `docker-compose.yml` وتثبته عقود `tests/acceptance/test_container_config.py`)، فيعمل `docker build .` وحده لمن لا يستخدم compose، دون تغيير أي عقد قائم.
+- إنشاء `scripts/docker-up.sh` (الأمر الواحد): يولّد `.env` من `.env.example` بقيم عشوائية قوية (32 بايتًا hex لكلمة مرور PostgreSQL ومفتاح JWT، ومفتاح Fernet صالح لـ`NEXUS_ENCRYPTION_KEY`) بصلاحية 0600 عند غيابه فقط، ولا يمس ملفًا قائمًا أبدًا، ثم ينفّذ `docker compose up --build` مع تمرير أي معاملات إضافية (`-d` مثلاً)، ويقبل `--init-only` لتجهيز البيئة وحدها.
+- تحديث `docker-compose.yml`: رسائل حراسة `${VAR:?…}` الثلاثة تشير الآن إلى `scripts/docker-up.sh`، وتوثيق الأمر الواحد ومرآة `Dockerfile` في ترويسة الملف. بقيت الحراسة نفسها بلا افتراضيات (عقد الأمان كما هو).
+- تحديث `.env.example` (ترويسة توثّق الأمر الواحد فقط؛ القيم السرية الثلاث تبقى فارغة)، و`docs/DEPLOYMENT.md` §2.5، و`docs/RUNBOOK.md` §6، و`docs/DEVELOPMENT.md` (تصحيح ادعاء «لا يوجد أمر واحد موحد» الذي صار غير صحيح)، و`docs/TECHNICAL_DECISIONS.md` (القرار 15 + تصحيح بند قديم يقول إن Docker Compose غير مسلَّمة).
+- لم يُعدَّل `.github/workflows/ci.yml` ولا `docs/API.md` ولا نقاط REST ولا مراجعات Alembic، ولم تُمس أي وحدة اختبار سابقة.
+
+| `bash scripts/check.sh` | نجاح كامل (CHECK PASSED): ruff check + ruff format --check + mypy strict + pytest = 262 ناجحًا، 1 متخطى، 4 xfail (267 حالة، منها 8 جديدة). |
+| `python -m pytest tests/acceptance/test_one_command_stack.py` | نجاح 8/8: تطابق `Dockerfile` بايتًا مع صورة الخلفية، توليد `.env` بأشكال مفاتيح صحيحة وعدم تدوير أسرار قائمة، صلاحية 0600، بقاء `.env.example` فارغًا، إثبات أن الأمر ينتهي بـ`docker compose up --build` مع تمرير `-d` (عبر docker وهمي)، وأن `--init-only` لا يستدعي docker، ورسائل الحراسة تشير إلى السكربت. |
+| `node tests/ci/check-ci-workflow.mjs` و`check-delivery-docs.mjs` و`check-required-docs.mjs` و`check-progress-report.mjs` | نجاح الأربعة (بدون تغيير). |
+
+### المشكلات والقيود المعروفة
+
+- تكرار محتوى صورة الخلفية في مسارين (`Dockerfile` و`infrastructure/docker/backend.Dockerfile`) قرار مقصود (القرار 15 في `docs/TECHNICAL_DECISIONS.md`)، ومراقب باختبار تطابق بايتًا؛ أي تعديل على الصورة يجب أن يحدّث الملفين معًا.
+- التحقق الحي من `docker compose up` كاملًا (بناء الصور + صحة الخدمات) يبقى من نصيب مهمة `containers` في CI؛ بيئة التنفيذ هنا بلا Docker، والعقود المحلية تُفحص دون daemon.
+
+### الخطوة التالية
+
+دفع الفرع `arena/ec8b1901-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-d6454199-662b-4daa-af99-831e9c4f2a20]`، ثم انتظار مراجعة المدير ودمج PR عند اخضرار CI. لا يُدمج PR من هذا الفرع بنفسه.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
