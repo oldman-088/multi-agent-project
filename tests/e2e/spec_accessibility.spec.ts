@@ -3,7 +3,7 @@ import axe from 'axe-core';
 
 const LOCALES = ['ar', 'en', 'fa'] as const;
 const PAGES = [
-  { name: 'command center', path: '/' },
+  { name: 'command center', path: '/command-center' },
   { name: 'login', path: '/login' },
   { name: 'chat', path: '/chat' },
   { name: 'agents', path: '/agents' },
@@ -31,7 +31,7 @@ test.describe('real-browser axe accessibility journeys', () => {
 
         await expect(page.getByTestId('app-shell')).toBeVisible();
         const readiness = {
-          '/': 'command-center-heading',
+          '/command-center': 'command-center-heading',
           '/login': 'login-heading',
           '/chat': 'chat-heading',
           '/agents': 'agents-heading',
