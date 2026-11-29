@@ -6,12 +6,17 @@ WebSocket handshakes without an explicitly allowed Origin before accepting them.
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from integrations.browser_bridge.protocol import CLOSE_BAD_CREDENTIAL, BridgeHandshakeError
+from integrations.browser_bridge.protocol import (
+    CLOSE_BAD_CREDENTIAL,
+    CLOSE_INVALID_FRAME,
+    BridgeHandshakeError,
+)
 from integrations.browser_bridge.service import LocalBrowserBridge
 
 
@@ -44,8 +49,15 @@ def create_app(bridge: LocalBrowserBridge | None = None) -> FastAPI:
             return
 
         await socket.accept()
+
+        async def receive_frame() -> Any:
+            try:
+                return await socket.receive_json()
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise BridgeHandshakeError(CLOSE_INVALID_FRAME, "Malformed JSON frame") from exc
+
         try:
-            first = await socket.receive_json()
+            first = await receive_frame()
             if not isinstance(first, dict) or first.get("type") != "HEARTBEAT":
                 raise BridgeHandshakeError(CLOSE_BAD_CREDENTIAL, "First frame must be HEARTBEAT")
             if first.get("origin") != origin:
@@ -74,7 +86,7 @@ def create_app(bridge: LocalBrowserBridge | None = None) -> FastAPI:
                 }
             )
             while True:
-                frame: Any = await socket.receive_json()
+                frame: Any = await receive_frame()
                 if not isinstance(frame, dict) or frame.get("protocol_version") != "1.0":
                     await socket.close(code=4426, reason="Invalid protocol frame")
                     return
@@ -86,9 +98,10 @@ def create_app(bridge: LocalBrowserBridge | None = None) -> FastAPI:
                             reason = str(frame.get("reason", "user_action_required"))[:160]
                             service.trigger_waiting_for_user(tab.session_id, reason)
                 elif frame.get("type") == "ADAPTER_BROKEN":
-                    # Record only the operational event and selector-independent IDs.
-                    service._record_operational_log(
-                        event="adapter.broken", request_id=str(frame.get("request_id", ""))[:80]
+                    # Persist only a bounded request ID; never retain page or selector text.
+                    request_id = frame.get("request_id")
+                    service.record_adapter_broken(
+                        request_id=request_id if isinstance(request_id, str) else None
                     )
                 else:
                     await socket.send_json(

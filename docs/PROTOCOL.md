@@ -43,6 +43,7 @@
 
 | الرمز | المعنى | السبب |
 |---|---|---|
+| `4400` | `CLOSE_INVALID_FRAME` | إطار JSON تالف. |
 | `4401` | `CLOSE_BAD_CREDENTIAL` | رمز اقتران غير صالح / مستخدم مسبقًا / منتهي الصلاحية / بيانات اعتماد جهاز غير صالحة. |
 | `4403` | `CLOSE_ORIGIN_REFUSED` | `Origin` غير موجود في قائمة المسموح بها للجسر. |
 | `4404` | `CLOSE_NOT_REGISTERED` | الجهاز غير مسجل (لا يوجد `device_id` مطابق). |
@@ -118,11 +119,15 @@
 {
   "protocol_version": "1.0",
   "type": "HEARTBEAT",
+  "device_id": "<paired_device_id>",
   "device_token": "<device_credential>",
+  "userscript_version": "1.0.0",
   "origin": "<window.location.origin>",
   "state": "READY" | "WAITING_FOR_USER"
 }
 ```
+
+`device_id`, `device_token`, and `userscript_version` are required; missing fields close the accepted socket with `4401` (`Missing device credentials`). The `origin` field must exactly match the WebSocket handshake `Origin` header; a mismatch closes with `4403`. A protocol/userscript version the bridge cannot support closes with `4426`.
 
 **`VERIFICATION_REQUIRED`** (عند اكتشاف شاشة تحقق — SPEC §5.2 hard boundary):
 ```json
