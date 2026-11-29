@@ -19,6 +19,9 @@
 - Success: `2xx`. Errors return `{ "detail": string }` with a `4xx`/`5xx` status.
 - Timestamps are ISO-8601 UTC strings.
 - List endpoints return a JSON array (no envelope).
+- For `POST /api/runs`, an optional `conversation_id` must be a concrete ID in
+  the caller's organization. The `default` alias is supported by conversation
+  message routes, but direct run creation rejects it with `422`.
 
 ## Type definitions
 
