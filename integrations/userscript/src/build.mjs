@@ -17,6 +17,8 @@
  *   - relative imports of named bindings (`import { a, b as c } from './x'`);
  *   - `export function|class|const|let|var` declarations.
  *
+ * This is an ESM module (top-level `await` for the lazy compiler import).
+ *
  * Output: `integrations/userscript/dist/nexus.user.js` — one IIFE with the
  * Tampermonkey metadata block and the validated `adapters/*.yaml` inlined.
  */
@@ -24,7 +26,22 @@
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+
+// Resolved lazily so a missing dependency produces an actionable message instead of a
+// raw ERR_MODULE_NOT_FOUND. Type stripping is delegated to the TypeScript compiler that
+// already backs `npm run typecheck`; nothing else in package.json is needed.
+let ts;
+try {
+  ts = (await import('typescript')).default;
+} catch {
+  console.error(
+    'integrations/userscript/src/build.mjs needs the "typescript" dev dependency.\n' +
+      'Run `npm ci` from the repository root (the CI typecheck job does this), then retry.\n' +
+      'The userscript bundle is a build artifact: it is only needed for the bundle\n' +
+      'contract tests, not to read the userscript source.',
+  );
+  process.exit(2);
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..'); // integrations/userscript
