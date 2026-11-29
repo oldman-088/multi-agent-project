@@ -36,6 +36,8 @@ Vite يفتح المنفذ `3000` على `0.0.0.0` للمعاينة المحلي
 
 الحد الأدنى للتشغيل: Docker Engine مع Compose v2 (`docker compose version`)، ولا يتطلب `node_modules` ولا `.venv` على المضيف — التثبيت يحدث داخل الصورتين من `package-lock.json` و`pyproject.toml`.
 
+**الأمر الواحد بلا إعداد يدوي:** `./scripts/docker-up.sh` يولّد `.env` من `.env.example` بقيم عشوائية قوية (كلمة مرور PostgreSQL ومفتاح JWT ومفتاح Fernet)، ثم يبني الصور ويشغّل الكومة كاملة. للجيل فقط من الملف دون تشغيل: `./scripts/docker-up.sh --init-only`. الخطوات اليدوية أدناه بديل مكافئ لمن يريد ضبط القيم بنفسه، والصور تُبنى أيضًا من جذر المستودع عبر `Dockerfile` (مرآة مطابقة بايتًا لـ`infrastructure/docker/backend.Dockerfile`).
+
 ```bash
 # 1) ملف البيئة: القيم الثلاث مطلوبة بلا افتراضيات؛ .env مُستثنى في .gitignore و.dockerignore
 cp .env.example .env

@@ -206,6 +206,8 @@ curl -fsS http://127.0.0.1:3000/api/agents    # الوكيل يمرّر /api إ�
 
 **طريقة التشغيل (نفسها في §6 من `docs/DEPLOYMENT.md`):**
 
+بلا إعداد يدوي، أمر واحد يولّد `.env` بقيم عشوائية قوية ثم يبني ويشغّل الكومة كاملة (خدمات `db` ثم `backend` ثم `frontend` بترتيب الصحة): `./scripts/docker-up.sh -d` (وله `--init-only` لتجهيز الملف فقط). البديل اليدوي:
+
 ```bash
 cp .env.example .env                                  # ثم املأ القيم الفارغة الثلاثة
 docker compose config --quiet                          # تحليل ثابت قبل أي إقلاع

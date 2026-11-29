@@ -12,13 +12,19 @@
 #      (compose loads `.env` automatically) with `${VAR:?…}`, so an unset value
 #      fails `docker compose config` instead of booting with a default. Copy
 #      `.env.example` to `.env` and fill it; `.env` is git- AND docker-ignored.
+#      One command with no manual setup: `./scripts/docker-up.sh` generates
+#      `.env` with fresh random secrets and then runs `docker compose up --build`.
 #   2. Ports are published to loopback ONLY (docs/SPEC.md §3.2 keeps this
 #      project off the network). Nothing here exposes the browser bridge, and
 #      no `bridge` service exists in compose by design: the bridge must bind to
 #      127.0.0.1 on the host and talks to a real browser profile
 #      (integrations/browser_bridge/protocol.py rejects any other bind), so a
 #      container would break its security invariant. See docs/DEPLOYMENT.md §5.
-#   3. `NEXUS_DATABASE_URL` points at the compose `db` service on purpose; the
+#   3. `infrastructure/docker/backend.Dockerfile` is the path this file builds;
+#      the repository-root `Dockerfile` is a byte-identical mirror kept so
+#      `docker build .` works for plain-Docker users. A contract test
+#      (tests/acceptance/test_one_command_stack.py) fails if the two drift.
+#   4. `NEXUS_DATABASE_URL` points at the compose `db` service on purpose; the
 #      repository default is SQLite (docs/SPEC.md §4.2). To use an existing
 #      PostgreSQL instead, set the variable in your shell — it overrides the
 #      value below and `db` can be scaled down with `--no-deps`.
@@ -35,7 +41,7 @@ services:
     environment:
       POSTGRES_USER: nexus
       POSTGRES_DB: nexus
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - copy .env.example to .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run ./scripts/docker-up.sh or copy .env.example to .env and fill it}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -59,12 +65,12 @@ services:
     # `backend/app/core/db.py::normalize_async_database_url` (`asyncpg` is
     # installed by the `[postgres]` extra in pyproject.toml).
     environment:
-      NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - copy .env.example to .env}@db:5432/nexus
+      NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - run ./scripts/docker-up.sh or copy .env.example to .env and fill it}@db:5432/nexus
       # The two values `backend/app/core/config.py` would otherwise default to
       # ephemeral development keys. Declaring them required is what stops a
       # container from silently signing sessions with a known key.
-      NEXUS_JWT_SECRET: ${NEXUS_JWT_SECRET:?NEXUS_JWT_SECRET is required - use a long random value}
-      NEXUS_ENCRYPTION_KEY: ${NEXUS_ENCRYPTION_KEY:?NEXUS_ENCRYPTION_KEY is required - a Fernet key}
+      NEXUS_JWT_SECRET: ${NEXUS_JWT_SECRET:?NEXUS_JWT_SECRET is required - run ./scripts/docker-up.sh or use a long random value}
+      NEXUS_ENCRYPTION_KEY: ${NEXUS_ENCRYPTION_KEY:?NEXUS_ENCRYPTION_KEY is required - run ./scripts/docker-up.sh or set a Fernet key}
       # Origin/Host guard for the WebSocket endpoint (`backend/app/main.py`) and
       # the bridge handshake; must list the origin the browser actually uses.
       NEXUS_ALLOWED_ORIGINS: ${NEXUS_ALLOWED_ORIGINS:-http://127.0.0.1:3000,http://localhost:3000}
