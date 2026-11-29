@@ -4,7 +4,7 @@
 # Verifies all Python slices in the NEXUS AGENT OS repository:
 #   style   — ruff check + ruff format --check (orchestrator, backend, integrations, tests)
 #   types   — mypy strict (orchestrator, backend, integrations)
-#   tests   — pytest (tests/orchestrator + tests/acceptance, including Alembic reversibility)
+#   tests   — pytest (orchestrator, acceptance, spec/deployment conformance, bridge, and black-box API compliance)
 #
 # Usage:
 #   scripts/check.sh            # style + types + tests
@@ -67,7 +67,7 @@ if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  run "pytest (orchestrator + full-flow acceptance + spec/deployment conformance)" pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py -q
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance)" pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py -q
 fi
 
 echo "CHECK PASSED"
