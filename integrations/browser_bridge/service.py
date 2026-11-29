@@ -153,6 +153,13 @@ class LocalBrowserBridge:
     def operational_logs(self) -> list[dict[str, Any]]:
         return list(self._operational_logs)
 
+    def record_adapter_broken(self, request_id: str | None = None) -> None:
+        """Record an adapter failure without retaining page text or selector details."""
+        self._record_operational_log(
+            event="adapter.broken",
+            request_id=request_id[:80] if request_id else None,
+        )
+
     def validate_origin(self, origin: str) -> None:
         if origin not in self.allowed_origins:
             raise BridgeHandshakeError(

@@ -4,6 +4,12 @@
 
 ## 1. نظرة عامة
 
+### تشغيل مدخل الجسر المحلي
+
+يشغّل `python -m integrations.browser_bridge.src.app` خادم ASGI منفصلًا على `127.0.0.1:8765` فقط. يمكن ضبط `NEXUS_BRIDGE_PORT`، و`NEXUS_BRIDGE_ALLOWED_ORIGINS` (قائمة Origins مفصولة بفواصل)، و`NEXUS_MIN_USERSCRIPT_VERSION` من البيئة. لا يقبل الجسر Origin مفقودًا أو غير مدرج؛ يجري التحقق قبل قبول WebSocket، ثم تُطابق قيمة `origin` في أول إطار HEARTBEAT مع ترويسة المصافحة. يبدأ الاتصال بإطار HEARTBEAT يتضمن `device_id` و`device_token` و`userscript_version`؛ لا تُرسل هذه القيم في سجلات التشغيل. بعد المصادقة يرد الجسر بـ `HEARTBEAT_ACK` ويعيد ACK لكل نبضة لاحقة. الإطار غير المدعوم ينتج رسالة `ERROR` من دون تنفيذ أمر.
+
+يجب أن يضبط المستخدم النص `nexus_device_id` و`nexus_device_token` بعد الاقتران. Origin الافتراضي في التطبيق هو `http://mock.local` للتطوير المحلي؛ يجب إضافة Origin المزود المحدد صراحة عبر `NEXUS_BRIDGE_ALLOWED_ORIGINS`، وليس تعطيل التحقق.
+
 يوجد مجموعتا اتصال:
 
 | المجموعة | الأطراف |urpose |
@@ -37,10 +43,12 @@
 
 | الرمز | المعنى | السبب |
 |---|---|---|
+| `4400` | `CLOSE_INVALID_FRAME` | إطار JSON تالف. |
 | `4401` | `CLOSE_BAD_CREDENTIAL` | رمز اقتران غير صالح / مستخدم مسبقًا / منتهي الصلاحية / بيانات اعتماد جهاز غير صالحة. |
 | `4403` | `CLOSE_ORIGIN_REFUSED` | `Origin` غير موجود في قائمة المسموح بها للجسر. |
 | `4404` | `CLOSE_NOT_REGISTERED` | الجهاز غير مسجل (لا يوجد `device_id` مطابق). |
 | `4408` | `CLOSE_REVOKED` | اعتماد الجهاز تم إلغاؤه. |
+| `4425` | `CLOSE_PROTOCOL_UNSUPPORTED` | إصدار بروتوكول غير مدعوم أو إطار لا يطابق إصدار البروتوكول. |
 | `4426` | `CLOSE_SCRIPT_TOO_OLD` | إصدار المستخدم النص أقل من الحد الأدنى (`NEXUS_MIN_USERSCRIPT_VERSION`، افتراضيًا `1.0.0`). |
 
 جميع الرموز معرفة في `integrations/browser_bridge/protocol.py`.
@@ -112,11 +120,15 @@
 {
   "protocol_version": "1.0",
   "type": "HEARTBEAT",
+  "device_id": "<paired_device_id>",
   "device_token": "<device_credential>",
+  "userscript_version": "1.0.0",
   "origin": "<window.location.origin>",
   "state": "READY" | "WAITING_FOR_USER"
 }
 ```
+
+`device_id`, `device_token`, and `userscript_version` are required; missing fields close the accepted socket with `4401` (`Missing device credentials`). The `origin` field must exactly match the WebSocket handshake `Origin` header; a mismatch closes with `4403`. An unsupported protocol version closes with `4425`; a userscript version below the configured minimum closes with `4426`.
 
 **`VERIFICATION_REQUIRED`** (عند اكتشاف شاشة تحقق — SPEC §5.2 hard boundary):
 ```json

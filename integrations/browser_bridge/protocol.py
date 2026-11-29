@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+CLOSE_INVALID_FRAME = 4400
 CLOSE_BAD_CREDENTIAL = 4401
 CLOSE_ORIGIN_REFUSED = 4403
+CLOSE_PROTOCOL_UNSUPPORTED = 4425
 CLOSE_NOT_REGISTERED = 4404
 CLOSE_REVOKED = 4408
 CLOSE_SCRIPT_TOO_OLD = 4426

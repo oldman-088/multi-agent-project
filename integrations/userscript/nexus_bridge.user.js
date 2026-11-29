@@ -16,7 +16,7 @@
   'use strict';
 
   const PROTOCOL_VERSION = '1.0';
-  const DEFAULT_BRIDGE_URL = 'ws://127.0.0.1:8000/ws/bridge';
+  const DEFAULT_BRIDGE_URL = 'ws://127.0.0.1:8765/ws/bridge';
   const VERIFICATION_PATTERNS = [
     /verify you are human/i,
     /two-factor|2fa|security check/i,
@@ -42,7 +42,9 @@
         JSON.stringify({
           protocol_version: PROTOCOL_VERSION,
           type: 'HEARTBEAT',
+          device_id: GM_getValue('nexus_device_id', ''),
           device_token: deviceToken,
+          userscript_version: '1.0.0',
           origin: window.location.origin,
           state: detectVerificationChallenge() ? 'WAITING_FOR_USER' : 'READY',
         }),
