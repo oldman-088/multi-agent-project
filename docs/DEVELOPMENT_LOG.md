@@ -186,3 +186,53 @@
 
 دفع الفرع `arena/57f36cd8-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-c89ae6a5-5148-4210-b620-3fe3bb50d9c3]`. لا تُدمَج PR من هذا الفرع.
 
+
+## جلسة 2026-11-29 — AATM-7ab57eb7-828d-4170-8709-5b1dd1c30646
+
+### البيئة
+
+- النظام: Linux x86_64 (`e2b.local`)؛ Node.js `v22.22.3`؛ npm `10.9.8`؛ Python `3.11.2`.
+- الفرع: `arena/19a8b43a-multi-agent-project`، أساسه `main` عند `58f60780ccf154815c5d60b35a15216cfa922b1d`.
+- **ملاحظة preflight:** الـ expected head من AATM لهذه المهمة كان `e90f2efa618e575698ccb1195f7049da2a60a976`، وهو **غير موجود** في المستودع: `git cat-file -t` فشل، و`gh api .../commits/e90f2efa…` أعاد `422 No commit found`. رأس `main` الفعلي هو `58f60780…` (Merge PR #35) وأُبلغ AATM بالفارق قبل أي تغيير. بعد ذلك صرّحت توجيهات الجلسة بأن الأساس هو `58f6078` فعملت عليه.
+- لم يُثبَّت Docker؛ Playwright لم يُشغَّل (لا متصفح مثبّت في الجلسة).
+- لا عوائق تثبيت: `pip install` لاعتماديات `.[test]` من registry نجح، و`npm ci` نجح (186 حزمة).
+
+### العمل والقرارات
+
+- **نطاق جديد بالكامل، لا تعديل شيفرة منتج قائمة:** أُنشئ `integrations/userscript/src/` (17 وحدة TypeScript) ولم يُحذف أو يُعدَّل `integrations/userscript/nexus_bridge.user.js` ولا `integrations/browser_bridge/`.
+- الوحدات: `core/bridge-client.ts` (عميل WebSocket يرفض أي عنوان غير `ws://127.0.0.1:8765/ws/bridge` قبل إنشاء المقبس)، `core/message-handler.ts` (موزّع الإطارات)، `core/request-manager.ts` (idempotency، `SELECTOR_NOT_FOUND`/`SESSION_EXPIRED`/`UNCERTAIN_SUBMISSION`، `onResponse` كمسار وحيد للخادم)، `core/heartbeat.ts`، `core/backoff.ts` (full jitter)، `core/connection.ts` (المشرف على إعادة الاتصال وأكواد الإغلاق القاتلة `4401/4403/4404/4408/4425/4426`)، `core/streaming-reader.ts` (`MutationObserver` + فرق بادئة/لاحقة + قواعد الإكمال + `GENERATION_TIMEOUT`)، `core/normalizer.ts` (شكل `NormalizedBridgeResponse`، `usage: null`، حذف `<think>`)، `core/page-state.ts`، `core/logger.ts` (تنقيح الأسرار)، `security/{origin,schema}.ts`، `core/adapter.ts` + `core/yaml.ts` (YAML فرعي بلا اعتماديات + تحقق مخطط).
+- **أخطاء اكتُشفت أثناء الاختبار وأُصلحت في الكود لا في الاختبار:**
+  1. `querySelector` يطابق عناصر `hidden`؛ أُضيف `src/core/dom.ts::isPresent` لتمييز «موجود» عن «ظاهر»، ويُستخدَم في قارئ البث ومدير الطلبات ومراقب الحالة. فحص المُنتقيات (`runSelectorTest`) يبقى على «الوجود» لأن مزودي الخدمة يُخفون أزرارهم بدلاً من حذفها.
+  2. `pageshow` بعد bfcache كان يستدعي `supervisor.start()` فيُنشئ مقبسًا ثانيًا فوق مقبس قائم؛ أُضيف `BridgeClient.connect` يرفض التراكب و`ConnectionSupervisor.restore()` للاستعادة.
+  3. `UNCERTAIN_SUBMISSION` كانت تُرسل مرتين (سِنك مدير الطلبات + `sendResponse` صريح)؛ جُعلت `complete()` في مدير الطلبات المسار الوحيد، مع `terminalPhases` و`incomplete()`.
+  4. مكدّس الحزمة: بُني `src/build.mjs` على `ts.transpileModule` من `typescript` الموجود أصلاً بعد أن فشل مُجاهر أنواع يدوي في `as const`؛ لا اعتمادية جديدة.
+- **جسر mock provider:** `integrations/mock-provider/` (HTML/CSS/JS فقط، يحاكي واجهة الدردشة ووضع الوكيل وأنماط الفشل السبعة عبر `?failure=`) هو الصفحة التي تُشغَّل عليها اختبارات jsdom — وهو نفس هيكل `#prompt-textarea`/`#send-button`/`.assistant-reply` في `adapters/mock.yaml`.
+- **adapters كبيانات:** `adapters/mock.yaml` و`adapters/generic.yaml`؛ الأول يطابق حرفيًا selectors/stop_selectors/completion/origins في دليل الجسر المضمّن، ويضيف حقل `capabilities.failure_states` (مسموح لأن `capabilities` يقبل خصائص إضافية في مخطط الجسر) لربط بانرات الفشل بالأخطاء المنمّطة.
+- `PERMISSIONS.md` يوثّق كل `@match`/`@grant`/`@connect`، و`tests/test_userscript_bundle.py` يفشل إن لم يُوثَّق أي منها.
+- `dist/nexus.user.js` أثر بناء (مُستثنى في `.gitignore`)؛ CI يبنيه قبل الاختبار، والبصمة والـ YAML المضمّن مُتحقَّق منهما في `tests/test_userscript_bundle.py`.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `npm run test:userscript` | نجاح: 6 ملفات، **104 اختبارًا**. |
+| `npm run typecheck:userscript` | نجاح، بلا أخطاء. |
+| `npm run build:userscript` | نجاح: حزمة من 17 وحدة مع دليلي `generic` و`mock`. |
+| `npm test` | نجاح: 10 ملفات، 89 اختبارًا (لم تتغيّر). |
+| `npm run typecheck` | نجاح، بلا أخطاء. |
+| `python3 -m pytest tests/` | **245 نجح، 1 تخطّي** (يشمل 11 اختبار عقد مستخدم نص/جسر) — لاحظ أن مجموعة `tests/` تشمل الاختبارات خارج مسار check.sh أيضاً. |
+| `bash scripts/check.sh` | نجاح كامل: ruff check، ruff format، mypy strict (55 ملفًا)، pytest (245/1 skip)، بناء حزمة المستخدم النص، عقد المستخدم النص/الجسر؛ `CHECK PASSED`. |
+| `node tests/ci/check-ci-workflow.mjs` | نجاح: 34 فحصًا. |
+| `node tests/ci/check-delivery-docs.mjs` | نجاح: 54 فحصًا. |
+| `node tests/ci/check-required-docs.mjs` | نجاح: 36 فحصًا. |
+| `node tests/ci/check-progress-report.mjs` | نجاح: 107 فحصًا. |
+
+### المشكلات والقيود المعروفة
+
+- لم يُشغَّل Playwright ولا متصفح حقيقي، ولم تُثبَّت الحزمة في Tampermonkey؛ الدليل هو jsdom على هيكل صفحة mock provider الحقيقي.
+- الجسر `integrations/browser_bridge/src/app.py` لا يعرف إطارات `GET_ADAPTER`/`RESPONSE`/`RESPONSE_DELTA`/`PAGE_STATE` بعد (يردّ `UNSUPPORTED_FRAME`)؛ لم أُعدّل الجسر لأن المهمة تمنع تعديل شيفرة المنتج القائمة، ووُثّق ذلك في `docs/PROTOCOL.md §6.1.1`.
+- `nexus_bridge.user.js` القديم باقٍ بلا تغيير؛ لا يَستورده أحد، والإشارة إليه في `docs/PROTOCOL.md` تشير إلى الوضع السابق.
+
+### الخطوة التالية
+
+دفع الفرع وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-7ab57eb7-828d-4170-8709-5b1dd1c30646]`. لا دمج من هذا الفرع.

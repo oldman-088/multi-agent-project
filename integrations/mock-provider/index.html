@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mock AI Provider — NEXUS test page</title>
+    <link rel="stylesheet" href="./mock.css" />
+  </head>
+  <body>
+    <!--
+      Mock provider page (SPEC §6 Phase 1.2).
+
+      It imitates a chat UI and an agent-mode UI with the exact selectors declared in
+      integrations/userscript/adapters/mock.yaml. Nothing here talks to the network:
+      the userscript under test drives this page, and the Playwright/jsdom harness
+      asserts what it did. Failure modes are switched with `?failure=<mode>` so the
+      same document can present every state the bridge must survive.
+    -->
+    <main class="mock-shell" id="mock-shell">
+      <header class="mock-header">
+        <h1 class="mock-title">Mock AI Provider</h1>
+        <div class="mock-controls">
+          <label for="repo-select" class="mock-label">Repository</label>
+          <select id="repo-select" name="repo">
+            <option value="oldman-088/multi-agent-project">oldman-088/multi-agent-project</option>
+            <option value="oldman-088/other">oldman-088/other</option>
+          </select>
+          <label for="failure-select" class="mock-label">Failure mode</label>
+          <select id="failure-select" name="failure">
+            <option value="">none</option>
+            <option value="layout_change">layout change</option>
+            <option value="session_expired">session expired</option>
+            <option value="rate_limited">rate limited</option>
+            <option value="tool_limit">tool-call limit</option>
+            <option value="manual_verification">manual verification</option>
+            <option value="page_reload">page reload mid-stream</option>
+          </select>
+        </div>
+      </header>
+
+      <section class="mock-transcript" id="transcript" aria-live="polite">
+        <article class="assistant-reply" id="assistant-reply" data-role="assistant"></article>
+      </section>
+
+      <div class="generating-spinner" id="generating-spinner" hidden>Generating…</div>
+
+      <div class="session-expired-banner" id="session-expired-banner" hidden>
+        Your session expired. Sign in again.
+      </div>
+      <div class="rate-limit-banner" id="rate-limit-banner" hidden>
+        Rate limit reached. Try again later.
+      </div>
+      <div class="tool-limit-banner" id="tool-limit-banner" hidden>
+        Tool-call limit reached for this session.
+      </div>
+      <div class="error-banner" id="error-banner" hidden>The provider returned an error.</div>
+      <div class="manual-verification-wall" id="manual-verification-wall" hidden>
+        <p>Verify you are human to continue.</p>
+      </div>
+      <div class="login-wall" id="login-wall" hidden>
+        <p>Please sign in to continue.</p>
+      </div>
+      <div class="captcha-challenge" id="captcha-challenge" hidden>
+        <p>Security check: complete the challenge.</p>
+      </div>
+
+      <footer class="mock-composer">
+        <label class="mock-label" for="prompt-textarea">Prompt</label>
+        <textarea id="prompt-textarea" name="prompt" rows="3" placeholder="Ask anything…"></textarea>
+        <div class="mock-actions">
+          <button id="send-button" type="button">Send</button>
+          <button id="stop-button" type="button" hidden>Stop</button>
+        </div>
+      </footer>
+
+      <section class="mock-agent-mode" id="agent-mode" hidden>
+        <button id="keep-working-btn" type="button" hidden>Keep working</button>
+        <button id="create-pr-btn" type="button" hidden>Create PR</button>
+        <output id="pr-output" hidden></output>
+      </section>
+    </main>
+    <script src="./mock.js"></script>
+  </body>
+</html>

@@ -43,7 +43,7 @@ run() {
   echo "── ${label} ─────────────────────────────────────────────"
   local tmp_log
   tmp_log="$(mktemp)"
-  if ! "$PYTHON" -m "$@" >"$tmp_log" 2>&1; then
+  if ! "$@" >"$tmp_log" 2>&1; then
     cat "$tmp_log"
     if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
       local summary
@@ -58,16 +58,25 @@ run() {
 }
 
 if [[ "$MODE" == "all" || "$MODE" == "style" ]]; then
-  run "ruff check (orchestrator, backend, integrations, tests)" ruff check orchestrator backend integrations tests
-  run "ruff format --check (orchestrator, backend, integrations, tests)" ruff format --check orchestrator backend integrations tests
+  run "ruff check (orchestrator, backend, integrations, tests)" "$PYTHON" -m ruff check orchestrator backend integrations tests
+  run "ruff format --check (orchestrator, backend, integrations, tests)" "$PYTHON" -m ruff format --check orchestrator backend integrations tests
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
-  run "mypy strict (orchestrator, backend, integrations)" mypy orchestrator backend integrations
+  run "mypy strict (orchestrator, backend, integrations)" "$PYTHON" -m mypy orchestrator backend integrations
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  run "pytest (orchestrator + full-flow acceptance + spec/deployment conformance)" pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py -q
+  run "pytest (orchestrator + full-flow acceptance + spec/deployment conformance)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py -q
+  # Userscript ↔ bridge contract (SPEC §6 Phase 1.3): schema mirror, adapter files,
+  # embedded bundle contents, and the metadata/permission contract. The bundle is a
+  # build artifact, so it is rebuilt here first rather than trusting a stale copy.
+  if command -v node >/dev/null 2>&1; then
+    run "userscript bundle build" node integrations/userscript/src/build.mjs
+    run "userscript ↔ bridge contract tests" "$PYTHON" -m pytest tests/test_userscript_bundle.py -q
+  else
+    echo "── skipping userscript contract tests (node is not installed) ──"
+  fi
 fi
 
 echo "CHECK PASSED"

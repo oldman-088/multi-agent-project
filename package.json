@@ -13,6 +13,9 @@
     "i18n:check": "node scripts/check-i18n.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "build:userscript": "node integrations/userscript/src/build.mjs",
+    "test:userscript": "node integrations/userscript/src/build.mjs && vitest run --config integrations/userscript/vitest.config.ts",
+    "typecheck:userscript": "tsc -p integrations/userscript/tsconfig.json",
     "test:a11y": "playwright test --config=tests/a11y/playwright.config.ts",
     "screenshots": "UPDATE_SCREENSHOTS=1 playwright test --config=tests/a11y/playwright.config.ts tests/a11y/screenshots.a11y.spec.ts"
   },

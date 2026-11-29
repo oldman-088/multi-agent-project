@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nexus.local/schemas/userscript/adapter.schema.json",
+  "title": "NEXUS declarative provider adapter (userscript view)",
+  "description": "Mirror of ADAPTER_JSON_SCHEMA in integrations/browser_bridge/adapters.py. tests/test_userscript_bundle.py asserts the two documents are identical, so the userscript can never drift from the bridge that serves the adapter at runtime.",
+  "type": "object",
+  "required": ["provider", "selectors", "stop_selectors", "completion", "capabilities"],
+  "additionalProperties": false,
+  "properties": {
+    "provider": { "type": "string", "minLength": 1 },
+    "origins": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "selectors": {
+      "type": "object",
+      "required": ["input", "send", "stop", "reply_container", "generating_indicator"],
+      "properties": {
+        "input": { "type": "string", "minLength": 1 },
+        "send": { "type": "string", "minLength": 1 },
+        "stop": { "type": "string", "minLength": 1 },
+        "reply_container": { "type": "string", "minLength": 1 },
+        "generating_indicator": { "type": "string", "minLength": 1 },
+        "keep_working_button": { "type": "string" },
+        "pr_button": { "type": "string" },
+        "repository_selector": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "stop_selectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "completion": {
+      "type": "object",
+      "required": ["stable_ms", "timeout_ms"],
+      "properties": {
+        "stable_ms": { "type": "integer", "minimum": 50 },
+        "timeout_ms": { "type": "integer", "minimum": 500 }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["streaming", "agent_mode", "usage_reporting"],
+      "properties": {
+        "streaming": {
+          "type": "string",
+          "enum": ["supported", "partial", "unsupported", "not_verified"]
+        },
+        "agent_mode": {
+          "type": "string",
+          "enum": ["supported", "partial", "unsupported", "not_verified"]
+        },
+        "usage_reporting": { "type": "string", "enum": ["unsupported"] }
+      },
+      "additionalProperties": true
+    }
+  }
+}

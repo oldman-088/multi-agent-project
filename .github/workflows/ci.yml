@@ -150,6 +150,21 @@ jobs:
         if: ${{ hashFiles('tsconfig.json') != '' }}
         run: npm run build
 
+      # Userscript slice (SPEC §6 Phase 1.3): build the bundle from
+      # integrations/userscript/src/, type-check it, and run its jsdom suite.
+      # It lives in the `typecheck` job because that is the job which installs
+      # Node dependencies, and the bundle build only needs the `typescript` and
+      # `vitest` packages already in package.json — no new dependency.
+      - name: Build the userscript bundle
+        if: ${{ hashFiles('integrations/userscript/src/build.mjs') != '' }}
+        run: npm run build:userscript
+      - name: Type-check the userscript source and tests
+        if: ${{ hashFiles('integrations/userscript/tsconfig.json') != '' }}
+        run: npm run typecheck:userscript
+      - name: Userscript unit tests (jsdom)
+        if: ${{ hashFiles('integrations/userscript/vitest.config.ts') != '' }}
+        run: npm run test:userscript
+
   # The project check script (docs/SPEC.md §9): ruff + mypy + pytest + Alembic.
   # Runs once the backend slice that provides scripts/check.sh is present.
   check:
