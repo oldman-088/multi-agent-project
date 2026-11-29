@@ -1,0 +1,234 @@
+# البروتوكول — NEXUS AGENT OS (`docs/PROTOCOL.md`)
+
+> يوثق هذا المستند بروتوكولي الاتصال في النظام المُسلَّم: **جسر المتصفح ↔ المستخدم النص (المتصفح)** و **الواجهة الخلفية ↔ جسر المتصفح**، مع المخططات جية، والحالات، والأوامر، ورموز الإغلاق (close codes). يصف كلwadعاء ما تم تنفيذه واختباره فقط؛ لا يُدَّعى أي ميزة غير مُسلَّمة. المرجع: `docs/SPEC.md` (§3 القيود، §4.4 واجهة الاتصال، §6 Phase 1 الجسر والمستخدم النص). العقود المرتبطة: `docs/API.md` و `docs/ORCHESTRATION.md` و `docs/ACCEPTANCE.md`. execution في `integrations/browser_bridge/protocol.py` و `integrations/browser_bridge/service.py` و `integrations/userscript/nexus_bridge.user.js` و `backend/app/connections/{base,providers}.py`.
+
+## 1. نظرة عامة
+
+يوجد مجموعتا اتصال:
+
+| المجموعة | الأطراف |urpose |
+|---|---|---|
+| الجسر ↔ المستخدم النص | `LocalBrowserBridge` (منفذ محلي) ↔ `nexus_bridge.user.js` (Tampermonkey/Violentmonkey) | إرسال المطالبات وتنفيذ أوامر وضع الوكيل عبر علامة المتصفح الخاصة بالمالك. |
+| الواجهة الخلفية ↔ الجسر | FastAPI (`BrowserSessionConnection`) ↔ `LocalBrowserBridge` | استدعاء الجسر كوسيط للاتصال بالنموذج عبر المتصفح (`kind="browser_session"`). |
+
+**إصدار البروتوكول:** `PROTOCOL_VERSION = "1.0"` (المستخدم النص يرسله في مصافحة WebSocket؛ الجسر يرفض الإصدارات الأقدم برمز الإغلاق `4426`).
+
+**الربط الأمني:** يرتبط الجسر حصريًا بحلقة الاسترجاع (`127.0.0.1` أو `::1` — `validate_loopback_bind`). لا يوجد نقطة نهاية غير مصادق عليها للتحكم في المتصفح. يُتحقق من `Origin` في كل مصافحة WebSocket ضد قائمة مسموح (`allowed_origins`)، وتُطلَب بيانات اعتماد الجهاز المزدوجة.
+
+---
+
+## 2. الاقتران (Pairing)
+
+قبل أي اتصال WebSocket، يتم الاقتران مرة واحدة لكل جهاز:
+
+1. الواجهة الخلفية / الجسر يُصدر رمز اقتران قصير العمر عبر `start_pairing` (8 أحرف من الأحرف الكبيرة والأرقام، TTL 300 ثانية، صالحة للاستخدام مرة واحدة).
+2. المستخدم النص يرسل الرمز عبر `complete_pairing` مع `origin` وإصدار المستخدم النص.
+3. الجسر يتحقق من الرمز (غير مستهلك، غير منتهي الصلاحية، ينتمي للمؤسسة نفسها) ومن `origin` ومن الإصدار الأدنى للمستخدم النص.
+4. عند النجاح، يُissued device credential (عشوائي، يُخزّن مجزأً بـ SHA-256) ورمز جلسة قصير العمر يُجدّد عبر النبض (heartbeat).
+5. الإلغاء فوري (`revoke_device`) ويُغلق المقبس ويُعلّم العلامات بـ `DISCONNECTED`.
+
+أخطاء مصافحة الاقتران تُترجم إلى رموز إغلاق WebSocket (القسم 4).
+
+---
+
+## 3. رموز الإغلاق (Close Codes)
+
+يُستخدم الجسر هذه الرموز عند رفض أو إنهاء اتصال WebSocket:
+
+| الرمز | المعنى | السبب |
+|---|---|---|
+| `4401` | `CLOSE_BAD_CREDENTIAL` | رمز اقتران غير صالح / مستخدم مسبقًا / منتهي الصلاحية / بيانات اعتماد جهاز غير صالحة. |
+| `4403` | `CLOSE_ORIGIN_REFUSED` | `Origin` غير موجود في قائمة المسموح بها للجسر. |
+| `4404` | `CLOSE_NOT_REGISTERED` | الجهاز غير مسجل (لا يوجد `device_id` مطابق). |
+| `4408` | `CLOSE_REVOKED` | اعتماد الجهاز تم إلغاؤه. |
+| `4426` | `CLOSE_SCRIPT_TOO_OLD` | إصدار المستخدم النص أقل من الحد الأدنى (`NEXUS_MIN_USERSCRIPT_VERSION`، افتراضيًا `1.0.0`). |
+
+جميع الرموز معرفة في `integrations/browser_bridge/protocol.py`.
+
+---
+
+## 4. حالات جلسات المتصفح (Bridge Session States)
+
+آلة حالة كل علامة (`TabSession.state`):
+
+| الحالة | المعنى |
+|---|---|
+| `DISCONNECTED` | غير متصل (مثلًا بعد الإلغاء). |
+| `PAIRING_REQUIRED` | يحتاج اقتران قبل أي اتصال. |
+| `CONNECTING` | جاري إنشاء اتصال WebSocket. |
+| `CONNECTED` | متصل ولكن غير مصادق بعد. |
+| `AUTHENTICATED` | مصادق (بيانات اعتماد الجهاز صالحة). |
+| `READY` | جاهز لاستقبال المطالبات والأوامر. |
+| `BUSY` | معالجة مطالبة نشطة (قفل العلامة، `in_flight=1`). |
+| `WAITING_FOR_USER` | ينتظر intervention بشري (تحقق/تسجيل دخول/جدار شروط). |
+| `RATE_LIMITED` | العلامةبلغت حد معدل المزود. |
+| `SESSION_EXPIRED` | انتهت جلسة المتصفح. |
+| `PROVIDER_UNAVAILABLE` | المزود غير متاح. |
+| `ERROR` | حالة خطأ عامة. |
+
+تُبلغ حالات صفحة الوكيل (`TabSession.agent_page_state`) بجانب حالات الجسر:
+
+| حالة الصفحة | المعنى |
+|---|---|
+| `ready` | الصفحة جاهزة. |
+| `generating` | الصفحة تولد ردًا. |
+| `idle` | الصفحة خاملة. |
+| `keep_working_visible` | زر "الاستمرار" ظاهر. |
+| `tool_call_limit` | بلوغ حد استدعاءات الأدوات. |
+| `pr_ready` | طلب السحب جاهز. |
+| `needs_human` | يحتاج تدخلًا بشريًا. |
+| `offline` | الجهاز غير متصل / تم إلغاؤه. |
+
+---
+
+## 5. أوامر وضع الوكيل (Agent Commands)
+
+يدعم الجسر الأوامر التالية عبر `execute_command` (واجهة `AgentModeConnection`):
+
+| الأمر | المعنى | مسموح أثناء `WAITING_FOR_USER`؟ |
+|---|---|---|
+| `new_session` | جلسة جديدة (مسح آخر رد). | لا |
+| `submit` | إرسال مطالبة وبدء التوليد. | لا |
+| `keep_working` | الانتقال إلى حالة `pr_ready`. | لا |
+| `stop` | إيقاف الإنتاج / العودة إلى `idle`. | **نعم** |
+| `read_last_reply` | قراءة آخر رد مخزّن. | **نعم** |
+| `selector_test` | اختبار منتقياتadapter الحية. | **نعم** |
+| `select_repo` | اختيار المستودع. | لا |
+| `create_pr` | إنشاء طلب سحب. | لا |
+| `close_feedback` | إغلاق حلقة التغذية الراجعة. | لا |
+
+أوامر القراءة والإيقاف (`stop`، `read_last_reply`، `selector_test`) فقط هي المسموح بها أثناء `WAITING_FOR_USER` (SPEC §6 Phase 1.4 و §13.3). كل أمر آخر يُرفض بـ `USER_ACTION_REQUIRED`.
+
+---
+
+## 6. مخططات الرسائل (Message Schemas)
+
+### 6.1 المستخدم النص → الجسر (إطارات WebSocket)
+
+جميع الإطارات JSON وتحتوي على `protocol_version` و `type`:
+
+**`HEARTBEAT`** (تُرسل عند الفتح):
+```json
+{
+  "protocol_version": "1.0",
+  "type": "HEARTBEAT",
+  "device_token": "<device_credential>",
+  "origin": "<window.location.origin>",
+  "state": "READY" | "WAITING_FOR_USER"
+}
+```
+
+**`VERIFICATION_REQUIRED`** (عند اكتشاف شاشة تحقق — SPEC §5.2 hard boundary):
+```json
+{
+  "protocol_version": "1.0",
+  "type": "VERIFICATION_REQUIRED",
+  "request_id": "<frame.request_id أو null>",
+  "reason": "Interactive verification or login required in user tab."
+}
+```
+لا يتفاعل المستخدم النص مع التحقق أبدًا؛ يوقف ويعيد السيطرة إلى الإنسان.
+
+**`SEND_MESSAGE`** (الجسر → المستخدم النص، كتابة المطالبة في حقل الإدخال):
+```json
+{
+  "type": "SEND_MESSAGE",
+  "selector": "<css selector لحقل الإدخال>",
+  "prompt": "<نص المطالبة>",
+  "request_id": "<req_id>"
+}
+```
+
+**`ADAPTER_BROKEN`** (المستخدم النص → الجسر عند فقدان منتقي):
+```json
+{
+  "protocol_version": "1.0",
+  "type": "ADAPTER_BROKEN",
+  "request_id": "<req_id>",
+  "reason": "Selector missing: <selector>"
+}
+```
+
+### 6.2 الجسر → الواجهة الخلفية (استجابة طبيعية)
+
+`NormalizedBridgeResponse` (SPEC §6 Phase 1.5):
+
+```json
+{
+  "request_id": "req_...",
+  "idempotency_key": "...",
+  "connection_id": "conn_...",
+  "kind": "browser_session",
+  "provider_instance": "mock",
+  "status": "completed | failed | cancelled | uncertain",
+  "content": "...",
+  "attachments": [],
+  "usage": null,
+  "error": null,
+  "duration_ms": 0,
+  "queue_position": 0
+}
+```
+
+ملاحظات:
+- `usage` دائمًا `null` لجلسات المتصفح (SPEC §3.3 — لا تُبتكر مقاييس استخدام).
+- `error` يحتوي على `{code, message}` عند الفشل؛ أما عند النجاح فهو `null`.
+- `status="uncertain"` يُستخدم عند إعادة تحميل الصفحة أثناء التوليد، مع `error.code="UNCERTAIN_SUBMISSION"` وعدم إعادة الإرسال تلقائيًا.
+
+### 6.3 الواجهة الخلفية ↔ الجسر (عبر `BrowserSessionConnection`)
+
+الواجهة الخلفية تستدعي الجسر مباشرة (ليست عبر WebSocket عام):
+- `send_prompt(session_id, connection_id, prompt, idempotency_key, simulated_delay_ms)` → `NormalizedBridgeResponse`.
+- `execute_command(session_id, command, arguments)` → `AgentCommandResult`.
+- `agent_state(session_id)` → `AgentPageState`.
+- `health(session_id)` → `ConnectionHealth` (`healthy` إذا كانت الحالة `READY` أو `BUSY`).
+
+تنفذ `BrowserSessionConnection.generate` الاستدعاء عبر الجسر وتربط النتيجة بـ `GenerationResult` (`kind="browser_session"`، `usage=None`).
+
+---
+
+## 7. أخطاء التنفيذ (Bridge Error Codes)
+
+تُرفع أخطاء من نوع `BridgeExecutionError` أثناء التشغيل في علامة المتصفح:
+
+| الرمز | المعنى |
+|---|---|
+| `SELECTOR_NOT_FOUND` | منتقي مطلوب (الإدخال / الإرسال / حاوية الرد) غير موجود في واجهة العلامة الحالية. |
+| `SEND_FAILED` | فشل إرسال المطالبة. |
+| `GENERATION_TIMEOUT` | انقضى مهلة التوليد. |
+| `SESSION_EXPIRED` | انتهت جلسة المتصفح. |
+| `RATE_LIMITED` | العلامةبلغت حد معدل المزود. |
+| `USER_ACTION_REQUIRED` | يحتاج تدخلًا بشريًا (علامة في `WAITING_FOR_USER` أو أمر محظور خلالها). |
+| `TOOL_CALL_LIMIT` | بلوغ حد استدعاءات الأدوات. |
+| `UNCERTAIN_SUBMISSION` | إعادة تحميل الصفحة أثناء التوليد؛ إعادة الإرسال التلقائي محظورة. |
+
+---
+
+## 8. الحدود (Limits)
+
+| الحد | القيمة | المصدر |
+|---|---|---|
+| الحد الأقصى لحجم المطالبة | 120,000 حرف | `MAX_PROMPT_CHARS` |
+| الحد الأقصى لحجم الرد | 200,000 حرف | `MAX_RESPONSE_CHARS` |
+| عدد الأحداث المحتفظ بها لكل علامة | 50 حدثًا | `MAX_TAB_EVENTS` |
+| مدة صلاحية رمز الاقتران | 300 ثانية | `PAIRING_TTL_SECONDS` |
+| الطلب المتزامن لكل علامة | طلب واحد في flight | `asyncio.Lock` لكل علامة، `max_concurrency=1` |
+
+---
+
+## 9. مطابقة التراجع (Idempotency) وعدم الإعادة التلقائية
+
+تحمل كل مطالبة مفتاح تراجع (`idempotency_key`). إذا كان المفتاح مسجلًا مسبقًا، يُعاد الرد المخزّن بدون إعادة الإرسال. بعد انقطاع الاتصال أو إعادة تحميل الصفحة، إذا كانت حالة الإرسال غير مؤكدة، يُبلّغ عن `UNCERTAIN_SUBMISSION` ويُعرض على المالك لاتخاذ القرار؛ لا تُعيد النظام الإرسال تلقائيًا أبدًا.
+
+---
+
+## 10. ما لا يفعله البروتوكول (حدود الأمن)
+
+بما يتطابق مع SPEC §3.1 و §3.2:
+- لا يُلمس ملفات تعريف الارتباط، ولا كلمات المرور، ولا الرموز، ولا قواعد بيانات المتصفح.
+- لا يُدور الهوية، ولا يُتفاعل مع شاشات التحقق/تسجيل الدخول/الشروط.
+- كل حركة مرور bound للمزود تأتي من علامة المالك المسجلة دخولها عبر واجهة مرئية فقط.
+- عدادات `cookies_accessed`، `verification_interactions`، `identity_rotations` تبقى صفرًا إلى الأبد.
+- لا تُسجل محتوى المطالبات/الردود من الجسر؛ تُسجل فقط المعرفات والأطوال والمدد والحالات.
+
+لاcrets ولا قيم مباشرة حية في هذا المستند.
