@@ -95,6 +95,10 @@ bash scripts/check.sh             # المطلوب: السطر الأخير "CHE
 npx tsc --noEmit                  # لا مخرجات = نجاح
 npm test                          # vitest run
 
+# 3.b) بوابة تدقيق الاعتماديات (تفشل عند أي ثغرة critical/high جديدة)
+npm ci                            # مطلوب: npm audit يقرأ الشجرة المثبَّتة، وبدونها يعطي 0 دائمًا
+bash scripts/dependency-audit.sh  # يطبع verdict: PASS/FAIL ويكتب build/dependency-audit/report.{json,md}
+
 # 4) تشغيل الواجهة للتنمية
 npm run dev                       # يستمع على 0.0.0.0:3000  (root = frontend/)
 ```
@@ -118,8 +122,13 @@ bash scripts/check.sh          # يكتشف .venv/bin/python تلقائيًا و
 bash scripts/check.sh style    # ruff check + ruff format --check فقط
 bash scripts/check.sh types    # mypy (strict) على orchestrator فقط
 bash scripts/check.sh tests    # pytest tests/orchestrator -q فقط
+bash scripts/check.sh audit    # تدقيق الاعتماديات فقط (npm audit + pip-audit)
 bash scripts/check.sh bogus    # usage + exit 2  (سلوك مقصود)
 ```
+
+**بوابة تدقيق الاعتماديات (AATM-c8ad7611):** `scripts/dependency_audit.py` يشغّل `npm audit` على `package-lock.json` و`pip-audit` على مجموعة متطلبات `pyproject.toml` (بما فيها `[build-system].requires`). تفشل البوابة (exit 1) عند أي ثغرة npm بدرجة **critical** أو **high**، أو أي نتيجة `pip-audit` غير مغطاة بقيد حيّ في `tests/ci/dependency-audit-baseline.json` (و`pip-audit` بلا حقل خطورة لذا تُعامَل نتيجته كحاجزة). تفشل أيضًا (exit 2) إن تعذّر تشغيل التدقيق — لا نجاح صامت. تفاصيل الحالة قبل/بعد في `docs/DEPENDENCY_AUDIT.md §5` (الواجهة الأمامية) و§9 (الخلفية والبوابة).
+
+> **قيد معروف:** نصف npm في هذه البوابة يقرأ `node_modules`. على شجرة غير مثبَّتة يعيد `npm audit` صفر ثغرات دون فحص فعلي، فالبوابة تطبع تحذيرًا صريحًا (`NOTE: node_modules is absent…`) ولا تدّعي نجاحًا صامتًا. الكشف الفعلي يُثبت في مهمة `dependencies` من CI لأنها تشغّل `npm ci` قبل البوابة. للعمل دون شبكة: `SKIP_AUDIT=1 bash scripts/check.sh`.
 
 ### 3.3 بناء نسخة الإنتاج للواجهة
 
@@ -239,13 +248,14 @@ docker compose down -v                                          # حذف حجم 
 
 ## 7. خط النشر: ما الذي يفحصه وما الذي يُتوقَّع منه
 
-مهام `.github/workflows/ci.yml` الأربع، بشروطها الفعلية:
+مهام `.github/workflows/ci.yml`، بشروطها الفعلية:
 
 | المهمة | تعمل دائمًا؟ | البوابة | متى تُعطَّل (skip) |
 |---|---|---|---|
 | `validate` | ✅ دائمًا | `node tests/ci/check-ci-workflow.mjs` ثم `node tests/ci/check-delivery-docs.mjs` | لا تُعطَّل: بلا اعتماديات، Node built-ins فقط |
 | `typecheck` | ✅ | `npm ci` + `npx tsc --noEmit` | الخطوات مُقيَّدة بـ `hashFiles('tsconfig.json')` |
-| `check` | ✅ | `pip install -e ".[test]"` + `bash scripts/check.sh` | مُقيَّدة بـ `hashFiles('scripts/check.sh')` |
+| `check` | ✅ | `pip install -e ".[test]"` + `bash scripts/check.sh` (يشمل الآن بوابة تدقيق الاعتماديات) | مُقيَّدة بـ `hashFiles('scripts/check.sh')` |
+| `dependencies` | ✅ | `pip install pip-audit` + `npm ci` + `bash scripts/dependency-audit.sh` ثم رفع `build/dependency-audit/` كأثر | مُقيَّدة بـ `hashFiles('scripts/dependency_audit.py')` / `package-lock.json`; ترفع الأثر دائمًا (`always()`) |
 | `e2e` | ✅ (تنتظر `typecheck`) | detect → `npm ci` → تثبيت الخلفية → `playwright install` → `alembic upgrade head` → إقلاع الكومة + `npx playwright test` | **كل خطوة مُقيَّدة داخل الخطوة** بـ `steps.detect.outputs.*` |
 
 **نقطتان تشخيصيتان حاسمتان:**

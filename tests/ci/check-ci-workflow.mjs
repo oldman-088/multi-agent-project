@@ -81,6 +81,26 @@ section('Check script', () => {
   check('runs the project check script (scripts/check.sh)', has(content, 'scripts/check.sh'));
 });
 
+section('Dependency-audit gate', () => {
+  // The audit itself needs the package registry, so it lives in its own job;
+  // the always-run `validate` job only checks that the wiring is intact.
+  check('has a dedicated dependency-audit job', /^ {2}dependencies:\s*$/m.test(content));
+  check('the audit job runs the audit gate', has(content, 'scripts/dependency-audit.sh'));
+  check('the audit job installs pip-audit', /pip install "pip-audit>=/.test(content));
+  check(
+    'the always-run validate job validates the audit wiring',
+    has(content, 'node tests/ci/check-dependency-audit.mjs')
+  );
+  const validateJob = content.indexOf('\n  validate:\n');
+  const typecheckJob = content.indexOf('\n  typecheck:\n');
+  const auditWiring = content.indexOf('node tests/ci/check-dependency-audit.mjs');
+  check(
+    'the audit-wiring check lives in the always-run validate job (before typecheck)',
+    auditWiring > validateJob && (typecheckJob === -1 || auditWiring < typecheckJob),
+    `validate@${validateJob} wiring@${auditWiring} typecheck@${typecheckJob}`
+  );
+});
+
 section('Operations-documentation gate', () => {
   // docs/RUNBOOK.md and docs/DELIVERY.md are kept honest by tests/ci/
   // check-delivery-docs.mjs. That gate must stay wired into the ALWAYS-RUN

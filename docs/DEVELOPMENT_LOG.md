@@ -265,3 +265,63 @@
 
 | الأمر | النتيجة الفعلية |
 |---|---|
+
+## جلسة 2026-11-29 — AATM-c8ad7611-2d4a-4538-b369-f9083cbcc7f5 (بوابة تدقيق الاعتماديات وثغرة setuptools)
+
+### البيئة
+
+- النظام: Linux x86_64 (`e2b.local`)؛ Node.js `v22.22.3`؛ npm `10.9.8`؛ Python `3.11.2`؛ Git `2.39.5`.
+- Docker: غير مثبت (لم يُنفَّذ أي إقلاع حاويات محليًا في هذه الجلسة؛ مهمة `containers` في CI هي الدليل).
+- الشبكة: `registry.npmjs.org` و`pypi.org` متاحة؛ `api.osv.dev` محجوب (استُخدمت خدمة `pypi` الافتراضية في `pip-audit`).
+- الفرع: `arena/466861c9-multi-agent-project`، مبني على `main` عند `c8ec9e9` ثم أُعيدت قاعدة الفرع (rebase) على `139761c`.
+
+### التدقيق المسبق
+
+- `git fetch origin main` → `git checkout -B main origin/main` → `git pull --ff-only origin main` → `git rev-parse HEAD` = `c8ec9e98c00705bdb4df125b7e29292ed1a444ad`. الـ SHA المتوقع من AATM (`e90f2efa…`) غير موجود في المستودع ولا على الريموت (`gh api repos/.../commits/e90f2efa…` ⇒ `422 No commit found`)، فرُفع تقرير الفارق ثم جرى العمل على الرأس الفعلي لـ`main` بحسب ملاحظة الفرع في الجلسة.
+
+### العمل والقرارات
+
+- **نطاق المهمة بعد تداخل الفروع:** علاج ثغرات الواجهة الأمامية الثماني سبق على `main` (AATM-7b83080a: `vite`→`^8.4.0`، `vitest`→`^5.1.2`، `@vitejs/plugin-react`→`^6.3.0`، `react-router-dom`→`^7.18.7`، Node 22 و`engines`). لم أُكرّر ذلك العمل: أُبقيت نسخ `main` من `package.json`/`package-lock.json` كما هي، وتوجّهت المهمة إلى ما لم يُغطَّ.
+- **الفجوة التي عالجتها:** (أ) `pip-audit` على متطلبات `pyproject.toml` كشف **7 نتائج** في متطلب البناء `setuptools>=68` (المثبَّت 66.1.1): `PYSEC-2025-49`, `PYSEC-2026-1918`, `PYSEC-2026-3447`, `GHSA-xmj3-9gf7-h52w` — ومتطلب البناء لم يكن داخل نطاق أي تدقيق سابق؛ (ب) لا بوابة تدقيق آلية في CI.
+- **علاج الخلفية:** `setuptools>=68`→`>=84.1.0` (أول إصدار يغلق آخر تنبيه)، وإضافة `pip-audit>=2.10.1` إلى extra الاختبار. **لم يتغيّر أي شرط في تبعيات إنتاج Python ولا Node.**
+- **البوابة الآلية:** `scripts/dependency_audit.py` + `scripts/dependency-audit.sh`: `npm audit` على القفل و`pip-audit` على متطلبات `pyproject.toml` (الإنتاج + كل extras + `[build-system].requires`). تفشل عند أي ثغرة npm بدرجة critical/high، وعند أي نتيجة Python غير مغطاة بقيد حيّ في `tests/ci/dependency-audit-baseline.json` (fail-closed لأن `pip-audit` بلا درجات)، وبالرمز 2 إن تعذّر التدقيق. تكتب `build/dependency-audit/report.{json,md}`.
+- **حل تعارض الدمج مع main (طلب المراجع):** أُعيدت قاعدة الفرع على `main` عند `139761c` بحل يحفظ جانبي الطرفين:
+  - `scripts/check.sh`: أُبقيت صيغة main (`run` تستدعي `"$@"`، والسطر `"$PYTHON" -m pytest`، وخطوة بناء حزمة userscript مع `tests/test_userscript_bundle.py`)، وأُضيف وضع `audit` ومفتاح `SKIP_AUDIT` واستدعاء `scripts/dependency_audit.py --python … --report-dir build/dependency-audit` مع `tests/test_dependency_audit.py` في نفس سطر pytest. **سطر pytest كامل واحد فقط** كي لا يرمي `backend/app/orchestrator/qa.py` استثناءً.
+  - `tests/orchestrator/test_qa.py`: مرآة `TestDefaultChecks` تضم الآن `tests/test_userscript_bundle.py` **و**`tests/test_dependency_audit.py` معًا.
+  - `.github/workflows/ci.yml`: أُبقيت خطوات userscript الثلاث في مهمة `typecheck` (كانت ستُفقد لو أُخذ ملف هذا الفرع)، وأُضيفت مهمة `dependencies` وخطوة التحقق التعاقدي في `validate`.
+  - `docs/*`: أُعيد تطبيق التعديلات على النسخ الأحدث من `main` بدل استبدالها، فلم يُفقد أي سجل جلسات أو صفوف حالة أضافها آخرون.
+- **ملاحظة المراجع غير المانعة (نصف npm الصامت):** `npm audit` يقرأ `node_modules`، فعلى شجرة غير مثبَّتة يعيد 0 ثغرات دون فحص. عُولج ذلك بتوثيق صريح في `docs/RUNBOOK.md`، وبتحذير على stdout من `scripts/check.sh` عند غياب `node_modules`، وبترتيب مهمة `dependencies` في CI على `npm ci` قبل البوابة (وهي موضع إثبات الكشف الأمامي).
+- **لا تغيير في الكود التطبيقي:** لم يُعدّل أي ملف في `frontend/src/` أو `backend/app/`؛ لا تغيير في API ولا في واجهات المستخدم.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `npm ci` | نجاح (`found 0 vulnerabilities`) |
+| `npm audit` | `found 0 vulnerabilities` |
+| `pip-audit` على متطلبات `pyproject.toml` (إنتاج + extras + build) | `No known vulnerabilities found` |
+| `pip-audit --local` على `.venv` | `No known vulnerabilities found` |
+| `bash scripts/dependency-audit.sh` | `verdict: PASS` — 0 critical / 0 high / 0 moderate / 0 low / 0 unknown |
+| `npx tsc --noEmit` | نجاح، بلا مخرجات |
+| `npm test` (`vitest run`) | نجاح: 10 ملفات، 89 اختبارًا |
+| `npm run build` | نجاح |
+| `npm run i18n:check` | `check-i18n: OK — 66 keys complete and verified across ar, en, fa.` |
+| `python -m pytest tests/test_dependency_audit.py -q` | نجاح: 30 اختبارًا |
+| `node tests/ci/check-dependency-audit.mjs` | 80 فحصًا، 0 فشل |
+| `node tests/ci/check-ci-workflow.mjs` | 39 فحصًا، 0 فشل |
+| `node tests/ci/check-required-docs.mjs` | 36 فحصًا، 0 فشل |
+| `node tests/ci/check-delivery-docs.mjs` | 54 فحصًا، 0 فشل |
+| `node tests/ci/check-progress-report.mjs` | 107 فحوص، 0 فشل |
+| `bash scripts/check.sh` | `CHECK PASSED` |
+
+### المشكلات والقيود المعروفة
+
+- نصف npm في البوابة يقرأ `node_modules`: على شجرة غير مثبَّتة يعيد `npm audit` صفر ثغرات. موثَّق في `docs/RUNBOOK.md`، وتطبع `scripts/check.sh` تحذيرًا صريحًا، والكشف الفعلي مُثبت في مهمة `dependencies` التي تشغّل `npm ci` أولًا.
+- `npm audit`/`pip-audit` يحتاجان شبكة؛ للعمل دون شبكة `SKIP_AUDIT=1` (يطبع SKIPPED، لا نجاحًا كاذبًا).
+- `pip-audit` لا يصدر درجة خطورة، لذا تُعامَل كل نتيجة Python كحاجزة إلى أن تُقيَّد في baseline بتاريخ انتهاء.
+- لم يُشغَّل Playwright محليًا (لا نواة متصفح)؛ ولا Docker، فلا إقلاع حاويات محليًا — كلاهما في CI.
+- `docs/PROGRESS_REPORT.md` يذكر أرقام قياس تاريخية مثبَّتة على commit قياس (منها «8 ثغرات … لم تُعالَج» و`ci_jobs_green=4` الذي يفرضه مدقق التقرير)؛ تُركت كما هي، والحالة الجديدة في `docs/DEPENDENCY_AUDIT.md §9` وهذا السجل و`docs/security/REVIEW.md`.
+
+### الخطوة التالية
+
+دفع الفرع `arena/466861c9-multi-agent-project` (بعد إعادة القاعدة) إلى PR #44، وانتظار اخضرار كل وظائف CI على commit الرأس الجديد قبل أي دمج. لا يُدمج الـ PR من العامل.
