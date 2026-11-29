@@ -265,3 +265,54 @@
 
 | الأمر | النتيجة الفعلية |
 |---|---|
+
+## جلسة 2026-11-29 — AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d
+
+### البيئة
+
+- المستودع `oldman-088/multi-agent-project`، فرع العمل `arena/3640d78b-multi-agent-project` مبني على `b49a8a76f032c61528346f4fd384972647e1b6cc` (رأس `main` الفعلي بعد `git fetch origin main` و`git pull --ff-only`).
+- **تسجيل انقطاع للشفافية (فحص التمهيد):** توقّع نصّ المهمة رأس `main` = `e90f2efa618e575698ccb1195f7049da2a60a976`، وهذا SHA **غير موجود** في المستودع إطلاقًا (`git cat-file -t` → unknown object، و`gh api repos/oldman-088/multi-agent-project/commits/e90f2efa…` → `422 No commit found`). `git ls-remote origin main` يؤكد أن رأس `main` هو `b49a8a76…` وهو نفسه أساس الفرع المُعلن في رسالة الجلسة. العمل أُنجز على الرأس الفعلي، والفارق مسجَّل هنا. (السجل نفسه يحوي الفارق نفسه في جلسات سابقة.)
+- Python 3.11.2 داخل `.venv` مع `pip install -e ".[test]"`؛ Node.js `v22.22.3`.
+
+### العمل والقرارات
+
+- أنشأت شريحة محرك المهام في `apps/backend/app/workflows/` على المسار الذي يحدّده `docs/SPEC.md` §10 (`apps/backend/app/…`): `validate_dag` (رفض الدورات مع إظهار الدورة نفسها (walk حتمي))، `claim_task` (مطالبة ذرّية بـ`UPDATE` شرطي واحد على SQLite وPostgreSQL مع `claim_token` يمنع الإكمال المزدوج)، و`run_workflow` (جدولة متوازية محدودة، إعادة محاولة بتراجع أُسّي، إعادة تخطيط، حدود صلب).
+- هذه الشريحة **مكتبة** لا تطبيق ثانٍ: لا مسارات HTTP ولا قاعدة بيانات ثانية؛ سلسلة ترحيلاتها مستقلة (`apps/backend/migrations/` بجدول إصدارات `workflows_alembic_version`). **لم تُمسّ** ترحيلات المنصة في `backend/alembic/` ولا عقود API المملوكة للعامل 1.
+- استكملت عمل PR #6 (المغلق) بإضافة ما كان ناقصًا في متطلبات SPEC:
+  - **ميزانية إعادة التخطيط** (`max_replans`): عند نفادها تُوقَف المهمة (`report.parked`) ويستمر التشغيل ببقية المهام (SPEC §14.4 «لا توقف المهمة»).
+  - **حدود إعادة التخطيط مطبَّقة بالرفض لا بالاستثناء**: خطة تتجاوز `max_tasks`، أو معرّف مكرّر، أو اعتماد على المهمة الفاشلة، أو DAG غير صالح ⇒ تُرفض إعادة التخطيط وتُوقَف المهمة مع تسجيل السبب؛ ولا تُمسّ حالة التشغيل الجارية (تُبنى الخطة البديلة في نسخة وتُتحقَّق قبل الاستبدال).
+  - **استراتيجية معطوبة** (ترمي استثناءً) ⇒ تُوقَف المهمة ولا يموت التشغيل.
+  - **توزيع العمال حسب الدور والقدرة** (`WorkerSpec`، `TaskSpec.required_roles/required_capabilities`): الأدوار بدائل والقدرات تراكمية، ومهمة لا يملك أي عامل صفتها تُلغى بذكر السبب وتستمر بقية المهام؛ ولكل عامل ميزانية محاولات خاصة.
+  - **حدّ التوازي** (`max_concurrency`) منفصلًا عن حدّ العمال (SPEC: «حدود على العمال والتوازي والوقت والخطوات»).
+  - **تحذير العقد المشترك** (`contract_warnings`): مهمة واجهة بلا عقد، أو واجهة وخادم بعقدين مختلفين ⇒ تحذير يسافر مع `report.warnings` بلا إيقاف التشغيل.
+  - **انتقال جديد في آلة الحالة** (`start_claim`: `claimed → running`) ليُسجَّل في المتجر الدائم أن المحاولة بدأت فعلًا.
+- ربطت الشريحة ببوابة الجودة: `scripts/check.sh` (ruff + ruff format + mypy strict + pytest على `apps/backend`)، و`backend/app/orchestrator/qa.py` (نطاق `orchestrator` صار يشمل الشريحة ⇒ مهمة CI `run_qa_checks` تغطّيها)، و`pytest.ini` (`pythonpath = apps/backend`).
+- حدّثت `tests/orchestrator/test_qa.py` لتطابق الأهداف الجديدة للبوابة (الأهداف نفسها هي التي تقرأها `qa.py` من `scripts/check.sh`).
+- أضفت `docs/WORKFLOWS.md` (توثيق الشريحة: الواجهة العامة، جدول الحدود الصلب، دلالات إعادة التخطيط والإيقاف، المطالبات الذرّية، التحذيرات، طريقة التشغيل).
+- ملفات جديدة: `apps/backend/{pyproject.toml,alembic.ini}`, `apps/backend/app/workflows/{__init__,circuit,claims,contracts,dag,errors,limits,models,scheduler,status,store,workers}.py`, `apps/backend/migrations/{env.py,script.py.mako,versions/0001_workflow_tasks.py}`, `apps/backend/tests/{__init__,conftest,test_circuit,test_claims,test_contracts,test_dag,test_limits,test_migrations,test_scheduler,test_store,test_workers}.py`, `docs/WORKFLOWS.md`.
+- مُعدَّل: `scripts/check.sh`, `pytest.ini`, `backend/app/orchestrator/qa.py`, `tests/orchestrator/test_qa.py`, `docs/DEVELOPMENT_LOG.md`.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `python -m pytest apps/backend/tests -q` | نجاح: **150 ناجحًا، 1 متخطّى** (خطاب بوابة ترحيلات PostgreSQL، وسبب التخطّي صريح في الاختبار). |
+| `bash scripts/check.sh` | نجاح كامل: ruff check + ruff format --check (110 ملفًا) + mypy strict (70 ملفًا) + pytest = **616 ناجحًا، 8 متخطّيين، 4 xfail**؛ `CHECK PASSED`. |
+| `python -m pytest tests/orchestrator tests/acceptance …` (بدون الشريحة) | 466 ناجحًا، 7 متخطّيين، 4 xfail ⇒ الشريحة تضيف 150 ناجحًا ومتخطّيًا واحدًا. |
+| `python -m backend.app.orchestrator --scope orchestrator` | نجاح: `QA PASSED` (ruff، format، mypy، tests). |
+| `node tests/ci/check-ci-workflow.mjs` | نجاح (دون تغيير في `ci.yml`). |
+| `node tests/ci/check-delivery-docs.mjs` | نجاح. |
+| `node tests/ci/check-required-docs.mjs` | نجاح. |
+| `node tests/ci/check-progress-report.mjs` | نجاح (لم تُعدَّل جداول الحالة ولا تقرير التقدّم). |
+
+### المشكلات والقيود المعروفة
+
+- `apps/backend/tests` لا يمكن أن تكون حزمة بلا `__init__.py`: أسماء `test_dag.py` و`test_scheduler.py` مكرّرة مع `tests/orchestrator/`، وpytest يرفض جمع وحدة باسمين متطابقين. أُضيف `apps/backend/tests/__init__.py` لتمييز أسماء الوحدات.
+- بوابة ترحيلات PostgreSQL في الشريحة تعمل فقط عند ضبط `NEXUS_TEST_POSTGRES_URL` (CI الحالي لا يشغّل خدمة postgres لهذه الشريحة) ⇒ تُخطَّى محليًا بسبب صريح. SQLite مغطّى بالكامل.
+- استرجاع التراجع (backoff) ينفَّذ داخل خيط المحاولة، فيبقى خيط العامل مشغولًا أثناء الانتظار؛ تغييره إلى جدولة مؤجَّلة على جانب المجدول عمل لاحق (سلوك مُغطّى باختبار).
+- الشريحة غير مربوطة بعد بواجهة المنصة (`backend/app/api/routes/…`) ولا بمحرّك الجدولة الأعلى؛ الربط عمل لاحق بمهمة مستقلة (لا تعديل على عقود العامل 1 في هذه المهمة).
+- `docs/IMPLEMENTATION_STATUS.md` و`docs/PROGRESS_REPORT.md` و`docs/ACCEPTANCE.md` لم تُعدَّل: جداولها تُغذّي بوابة `tests/ci/check-progress-report.mjs` بأرقام مُعاد حسابها، وتحديثها بتقرير جديد خارج نطاق هذه المهمة (وثائق التنسيق).
+
+### الخطوة التالية
+
+دفع الفرع `arena/3640d78b-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d]`، ثم انتظار مراجعة المدير ودمج PR عند خضراء CI. لا يُدمج PR من هذا الفرع بنفسه.

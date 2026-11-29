@@ -6,6 +6,12 @@
 #   - `orchestrator/`                — shared task manifest + orchestration engine
 #   - `backend/`                     — FastAPI modular monolith, runtimes, connections, tools, DB
 #   - `integrations/browser_bridge/` — Local Browser Bridge + declarative adapters
+#
+# The workflow-engine slice lives in `apps/backend/app/workflows` (docs/SPEC.md
+# §10).  It is a library with its own packaging and its own import root
+# (`app.workflows`), so it is *not* installed by this project; the quality gate
+# reaches it through the explicit paths in `scripts/check.sh` and the
+# `pythonpath` entry of `pytest.ini`.
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -71,6 +77,7 @@ files = [
     "orchestrator",
     "backend",
     "integrations",
+    "apps/backend/app",
 ]
 
 [[tool.mypy.overrides]]
