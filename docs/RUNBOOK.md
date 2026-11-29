@@ -292,6 +292,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | `npx tsc --noEmit` يفشل على ملف اختبار | `noUnusedLocals/noUnusedParameters: true` | احذف المتغيّرات غير المستخدمة | لا تُرخِ صرامة `tsconfig.json` |
 | الخادم لا يستجيب من وكيل المعاينة | ربط على `127.0.0.1` بدل `0.0.0.0` | تأكد أن `server.host: '0.0.0.0'` و`allowedHosts: true` باقيان في `vite.config.ts` | افحص `curl -v http://127.0.0.1:3000/` محليًا |
 | `did not become ready at …` في CI | الخدمة ماتت عند الإقلاع | اقرأ آخر 40 سطرًا من `::group::backend log` / `frontend log` في السجل | استنسخ خط CI (npm ci + uvicorn + wait_http) محليًا |
+| حاوية `frontend` تموت فور الإقلاع بـ`EACCES` على `vite.config.ts.timestamp-*.mjs` | مجلد العمل `/src` في الصورة مملوك لـroot و`vite` يكتب config المحوَّل بجانبه | تأكد أن الصورة تنفّذ `chown node:node /src` قبل `USER node` (وفحص العقد يحميه) | أعد البناء: `docker compose build frontend` ثم `up -d` |
 | قاعدة بيانات فارغة بعد `alembic upgrade head` | مسار نسبي مختلف بين الخادم والمرحّل | استخدم مسارًا **مُطلقًا** في `NEXUS_DATABASE_URL` (نفس ما يفعله CI) | احذف ملف SQLite ثم أعد `alembic upgrade head` |
 | `npx playwright test`: `browserType.launch: … executable doesn't exist` | متصفحات غير مثبَّتة | `npx playwright install --with-deps chromium` | تحقّق من صلاحيات الكتابة على مجلد تخزين المتصفحات المؤقت |
 | فشل على `forbidOnly` في CI | `test.only` متروك | احذف `.only` | `npx playwright test --list` تُظهر ما سيُنتقى |
@@ -326,6 +327,8 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | مُدقّق الوثائق | `node tests/ci/check-delivery-docs.mjs` | ✅ **60 passed, 0 failed** — البنية، أوامر npm، وجود المسارات، المنافذ/الصحة/المتغيّرات، وتكوين الحاويات |
 | تشغيل الواجهة | `npm run dev` | ✅ يخدم على `:3000` |
 | الحاويات | `docker --version` | ⛔ غير متوفر في بيئة التسليم (Node 22.22.3 · Python 3.11.2) — لذلك **لم يُنفَّذ** `docker compose up` محليًا في هذا التسليم؛ الإقلاع وفحوص الصحة مُنفَّذان في CI (مهمة `containers`) والنتيجة تُقرأ من check runs للرأس لا من هذا السطر |
+| إقلاع الكومة في CI | مهمة `containers` — `docker compose config` → `build` → `up -d` → انتظار `healthy` → `curl /api/health` | ✅ **نجحت** على رأس هذا التسليم: الصورتان تُبنَيان، والخدمات الثلاث `healthy`، و`/api/health` يردّ `status: ok` و`database: ok` مباشرة ومن خلال وكيل الواجهة، وPostgreSQL 16.16 بمخطط مُهاجَر (23 جدولًا في `public` مع `Running upgrade` في سجل الخلفية)، و`NEXUS_RUN_MIGRATIONS=0` يتخطى الترحيل فعلًا |
+| أول تشغيلَين للحاويات في CI | نفس المهمة | ⛔ **أحمر ثم أخضر**: الأول فشل بعد بناء ناجح، والثاني فشل بـ`EACCES: permission denied, open '/src/vite.config.ts.timestamp-….mjs'` — لأن مجلد عمل صورة الواجهة كان مملوكًا لـroot. سبب العطل يظهر الآن في `::error::` annotations لنفس المهمة، فلا يُشخَّص بالتخمين |
 | تكوين الحاويات (ثابت) | `python3 - <<'PY'` تحليل YAML + `tests/acceptance/test_container_config.py` | ✅ 32 فحصًا: الخدمات، المنافذ loopback-only، فحوص الصحة، `${VAR:?}` بلا أسرار، `.dockerignore` |
 | بناء الإنتاج | `npm run build` | ✅ `✓ 37 modules transformed`؛ المخرجات `frontend/dist/index.html` + أصلَين (JS ‏173.51 kB، CSS ‏1.30 kB) |
 | تقديم الأثر المبني | `npx vite preview` | ✅ `200` على `:4173` ويخدم `frontend/dist` مع `lang="ar" dir="rtl"` |

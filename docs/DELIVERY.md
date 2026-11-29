@@ -259,6 +259,8 @@ node tests/ci/check-ci-workflow.mjs       # صحة ملف CI نفسه
 | 9 | مُغيَّر في `.github/workflows/ci.yml`: مهمة `containers` + إضافة ملفات الحاويات إلى مُرشِّحَي `paths` | Complete | `node tests/ci/check-ci-workflow.mjs` يبقى أخضر (34 فحصًا) + `test_ci_boots_the_stack_and_waits_for_health` |
 | 10 | دليل التشغيل: `docs/DEPLOYMENT.md` §2.5 (وفي §1/§3/§4/§5/§6) و`docs/RUNBOOK.md` §1/§2/§6/§10/§11 | Complete | `node tests/ci/check-required-docs.mjs` + `node tests/ci/check-delivery-docs.mjs` + `tests/test_deployment_config.py` |
 
+**دليل الإقلاع (CI، لا محليًا):** بيئة التسليم لا Docker فيها. مهمة `containers` كانت **حمراء في تشغيلَين** ثم **خضراء**: الأول كشف أن الإقلاع يفشل بعد بناء ناجح للصورتين، والثاني كشف العطل بالحرف — `EACCES: permission denied, open '/src/vite.config.ts.timestamp-….mjs'` لأن `WORKDIR /src` بقي مملوكًا لـroot بينما `vite preview` يكتب config المحوَّل بجانب `vite.config.ts`. صُلح بامتلاك المجلد لـ`node` وأُضيف فحص عقدي يمنعه من العود. الخضراء تُثبت: `docker compose config`، بناء الصورتين، `healthy` لخدمات `db`/`backend`/`frontend`، `GET /api/health` = `status: ok` و`database: ok` مباشرة ومن خلال وكيل الواجهة، `SHOW server_version` = 16.16 مع 23 جدولًا في `public` وسطر `Running upgrade` في سجل الخلفية، وتخطي الترحيل بـ`NEXUS_RUN_MIGRATIONS=0`. هذا هو الفحص الذي يحوّل ادّعاء «الصورة تبدأ وتستجيب لفحص الصحة» إلى دليل.
+
 **ما لم يُسلَّم ولا يُدَّعى:** لا TLS أمام الكومة، لا سجل صور/توقيع، لا نسخة احتياطية مُجرَّبة، لا مراقبة/سجلات
 مجمَّعة، لا `alembic downgrade -1` على PostgreSQL (لا يوجد سوى ترحيل واحد، والـ gate يتطلب مرحلَين)، ولا حاوية
 للجسر المحلي، ولا بيئة عزل الطور 5. المنافذ منشورة على `127.0.0.1` حصرًا؛ لا تُشغَّل هذه الكومة على شبكة عامّة
