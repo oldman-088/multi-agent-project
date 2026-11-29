@@ -33,9 +33,9 @@
 | حزمة اختبارات E2E للرحلات | `tests/e2e/spec_journeys.spec.ts` | ⚠️ مكتوبة، **غير قابلة للتشغيل** (تتطلب خلفية لم تُسلَّم) | `npx playwright test` بعد تشغيل الكومة |
 | الخلفية (FastAPI) و`backend/app/main.py` | — | `[pending]` غير مسلَّم | انظر §5 |
 | الجسر المحلي للمتصفح `integrations/browser-bridge/` | — | `[pending]` غير مسلَّم | انظر §5 |
-| تكوين الحاويات (compose + Dockerfiles) | — | ⛔ **غير موجود** | انظر §6 |
+| تكوين الحاويات (compose + Dockerfiles) | `docker-compose.yml` · `infrastructure/docker/` · `.dockerignore` · `.env.example` | ✅ مسلَّم (تحقّق في مهمة `containers` من CI) | `docker compose up -d` — انظر §6 |
 
-**خلاصة التشغيل:** حتى هذه اللحظة لا يوجد «نظام متكامل بقاعدة بيانات». التكامل الموجود هو: **واجهة + عقدان مُبرمَجان (REST وسجل المهام) + بوابة جودة + CI**. التشغيل المحلي الكامل (واجهة + خلفية + المتصفح) موثَّق أدناه كإجراء جاهز، لكنه لا يكتمل إلا بعد تسليم شريحة الخلفية `[pending]`.
+**خلاصة التشغيل:** التكامل الموجود هو: **واجهة + خلفية FastAPI + عقد REST وسجل المهام + بوابة جودة + CI**، وقد أضاف `AATM-cd55e4a7` كومة حاويات محلية (واجهة + خلفية + PostgreSQL 16 + فحوص صحة) تُشغَّل من §6. التشغيل المحلي بدون Docker يبقى المسار المرجعي للتطوير (§3 و§5). الجسر المحلي للمتصفح ما زال `[pending]`، لذلك لا تُشغَّل رحلة المتصفح الكاملة في الحاويات بعد.
 
 ---
 
@@ -53,8 +53,8 @@
 
 ### 2.2 اشتراطات غير مطلوبة حاليًا (قيد الانتظار)
 
-- **Docker / Docker Compose: غير مطلوبَين ولا متاحَين كتشغيل** — لا يوجد ملف حاويات في المستودع (§6). `docs/SPEC.md §1.1` يُلزم بتسجيل توفّر Docker في كل جلسة؛ سجّله: **غير متوفر في بيئة التسليم، ولا يوجد تكوين حاويات في المستودع أصلًا**.
-- **PostgreSQL / Redis / RabbitMQ**: غير مطلوبة. الخطة المعيارية للتخزين المحلي هي SQLite (WAL) وفق `docs/SPEC.md §4.2`؛ ولا يوجد كود اتصال بالبيانات مسلَّم بعد `[pending]`.
+- **Docker Engine + Docker Compose v2: مطلوبان فقط لوضع الحاويات (§6)**، وغير مطلوبَين للمسار المباشر (§3/§5). `docs/SPEC.md §1.1` يُلزم بتسجيل توفّر Docker في كل جلسة؛ سجّله: **غير متوفر في بيئة التسليم لهذه الجلسة**، لذلك نُفِّد إقلاع الكومة وفحوص صحتها في مهمة `containers` من `.github/workflows/ci.yml` (سجلّ الفحص في §10) لا على جهاز المطوّر. غياب Docker على المُضيف لا يُعطِّل بوابة الجودة.
+- **PostgreSQL**: غير مطلوبة للمسار المباشر — الخطة المعيارية المحلية هي SQLite (WAL) وفق `docs/SPEC.md §4.2` — لكنها **خدمة مُسلَّمة داخل كومة الحاويات** (§6) لأن المواصفة تُلزم PostgreSQL للنشر متعدد المستخدمين؛ الترحيلات تُطبَّق آليًا في `entrypoint` الخلفية. **Redis / RabbitMQ**: غير مطلوبة ولا مُهيَّأة (الطابور والناقل داخل العملية).
 - **متصفحات Playwright**: لازمة فقط لتشغيل رحلات E2E (§8) `npx playwright install --with-deps chromium`، وهي **لا تعمل الآن** لافتقارها إلى الخلفية.
 
 ### 2.3 متغيّرات البيئة
@@ -68,8 +68,10 @@
 | `NEXUS_DATABASE_URL` | `sqlite+aiosqlite:////tmp/nexus_ci.db` | مسار SQLite **مُطلق** لتتطابق ترحيلات Alembic مع تشغيل uvicorn | مطلوبة عند تسليم الخلفية `[pending]` |
 | `NEXUS_JWT_SECRET` | قيمة مؤقَّتة صالحة للـ runner فقط | توقيع الجلسات | مطلوبة عند تسليم الخلفية `[pending]` |
 | `NEXUS_ENCRYPTION_KEY` | قيمة مؤقَّتة صالحة للـ runner فقط | تشفير الأسرار في الحالة الراكدة | مطلوبة عند تسليم الخلفية `[pending]` |
+| `NEXUS_ALLOWED_ORIGINS` | `http://127.0.0.1:3000,http://localhost:3000` (مهمة `containers`) | قائمة Origins المسموح بها في مصافحة WebSocket والجسر | مطلوبة في الحاويات: تُمرَّر من `.env`، وتُضاف إليها أصول الوصول الفعلية |
+| `NEXUS_ENV` | `production` (مهمة `containers`) | وسم البيئة الذي يقرأه `get_settings()`؛ يُميِّز كومة النشر عن وضع التطوير | اختيارية (افتراضي `development`) |
 
-> **قاعدة أسرار صارمة (`AGENTS.md` §4).** لا يُلتزم أي `.env` ولا أي مفتاح حقيقي. قيم CI مُخصَّصة للـ runner المؤقَّت ولا تصلح للإنتاج (المُصرَّح بذلك في تعليق الملف نفسه: «throwaway runner values, not real credentials»). ملف القالب `.env.example` **غير مسلَّم** `[pending]`؛ عند تسليمه يوضع في جذر المستودع ويُضاف إلى `.gitignore` ما يُماثله من ملفات محلية.
+> **قاعدة أسرار صارمة (`AGENTS.md` §4).** لا يُلتزم أي `.env` ولا أي مفتاح حقيقي. قيم CI مُخصَّصة للـ runner المؤقَّت ولا تصلح للإنتاج (المُصرَّح بذلك في تعليق الملف نفسه: «throwaway runner values, not real credentials»). ملف القالب `.env.example` **مُسلَّم** في جذر المستودع مع كومة الحاويات (§6): مفتاحان فارغان يُجبران `docker compose` على الرفض، و`.env` نفسه مُستثنى في `.gitignore` و`.dockerignore` معًا فلا يُلتزم ولا يدخل الصورة. لا تُضع فيه قيمة حقيقية ثم ترفعها: القالب وحده المتتبَّع.
 
 ---
 
@@ -190,27 +192,48 @@ curl -fsS http://127.0.0.1:3000/api/agents    # الوكيل يمرّر /api إ�
 
 ---
 
-## 6. الحاويات: التكوين الحالي وكيفية التصعيد
+## 6. الحاويات: التكوين المُسلَّم وكيفية تشغيله
 
-**التكوين الحالي للمستودع: لا يوجد.** لا `docker-compose.yml` في الجذر، ولا `Dockerfile`، ولا `infrastructure/docker/`. هذا **متوافق تمامًا** مع `docs/SPEC.md §10` الذي يضع هذه الملفات في **تخطيط المستودع المستهدف**، وموثَّق في سجل المهام كمهام ما زالت `ready` (ليست `done`):
+**تسلَّم `AATM-cd55e4a7-3b58-46b4-924c-47f5289481ca` تكوين الحاويات المحلي** وفق هذا الكتاب حرفيًا (بنود «مسار التصعيد» القديمة): `docker-compose.yml` في الجذر، و`Dockerfile` لكل خدمة تحت `infrastructure/docker/`، وأمر تحقّق في CI يشغّل `docker compose config` ثم الإقلاع وفحص الصحة.
 
-- `AATM-ed0b0d16-e474-4271-93f1-7c3651a0fda1` — Docker stack: compose file, service Dockerfiles, deployment docs, static validation tests `[pending]`
-- `AATM-d899439f-9373-4444-9578-ef1c5f58bb9b` — Local runtime environment: compose stack, service images, environment template and deployment guide `[pending]`
-- `AATM-dbde89d3-56d3-4e53-8ea4-c7cfa914bc71` — Docker environment and local deployment `[pending]`
+| العنصر | الملف | ما يفعله |
+|---|---|---|
+| صورة الخلفية | `infrastructure/docker/backend.Dockerfile` | `python:3.12-slim`، سياق البناء = جذر المستودع، `pip install ".[postgres]"` (تضيف `asyncpg`)، مستخدم غير امتيازي `nexus`، `ENTRYPOINT` يشغّل `alembic -c backend/alembic.ini upgrade head` ثم `uvicorn backend.app.main:app` على `:8000`، و`HEALTHCHECK` يستعلم `/api/health` بـ Python stdlib |
+| صورة الواجهة | `infrastructure/docker/frontend.Dockerfile` | مراحل: `npm ci` ثم `npm run build` ثم صورة `node:20-alpine` تخدم `frontend/dist` بـ `vite preview` على `:3000`، و`HEALTHCHECK` يستعلم `GET /` |
+| التهيئة | `docker-compose.yml` | خدمات `db` (PostgreSQL 16-alpine بحجم مُسمًّى) و`backend` و`frontend`، مع `depends_on: condition: service_healthy` وشبكة جسر معزولة |
+| استثناء البناء | `.dockerignore` | يُبقي `.git` و`.env*` و`node_modules` و`.venv` وقواعد `*.db` والمخرجات خارج الصورة |
+| قالب البيئة | `.env.example` | مفاتيح كومة الحاويات بلا أي قيمة سرّية |
 
-**نتيجة تشغيلية ملزِمة:** لا تُشغَّل هذه الكومة بـ `docker compose up`، وأي دليل تشغيل يقول غير ذلك فهو مخالف للواقع ومخالف لهذا الكتاب. `docs/SPEC.md §6 Phase 2 DoD` يذكر `docker compose up` كهدف **لإنجاز المرحلة**، لا كوسيلة متاحة اليوم؛ التوثيق الصحيح حتى التسليم هو §3 (مسار العملية المباشرة).
+**طريقة التشغيل (نفسها في §6 من `docs/DEPLOYMENT.md`):**
 
-**مسار التصعيد عند تسليم الحاويات** (يُطبَّق حرفيًا حينها، ويُلغى بموجبه هذا التحذير):
+```bash
+cp .env.example .env                                  # ثم املأ القيم الفارغة الثلاثة
+docker compose config --quiet                          # تحليل ثابت قبل أي إقلاع
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8000/api/health                      # الخلفية + قاعدة البيانات
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/   # الواجهة
+curl -fsS http://127.0.0.1:3000/api/health                       # الواجهة + الوكيل + الخلفية
+docker compose ps                                               # healthy/healthy/healthy
+docker compose down                                             # بلا حذف الحجم
+docker compose down -v                                          # حذف حجم PostgreSQL
+```
 
-1. إضافة `docker-compose.yml` في الجذر و`Dockerfile` لكل خدمة تحت `infrastructure/docker/` `[pending]`.
-2. خدمات متوقَّعة: `web` (بناء `npm run build` ثم تقديم ثابت)، `backend` (uvicorn + `alembic upgrade head` في `entrypoint`)، و`bridge` محليًا بربط `127.0.0.1` فقط **عبر `network_mode: "host"` أو تعيين ميناء على `127.0.0.1` حصريًا** — ربط الجسر على `0.0.0.0` داخل compose يُخالف `docs/SPEC.md §3.2` وترفضه المراجعة.
-3. الأسرار تُمرَّر بصيغة `env:VAR_NAME` فقط، ولا يُكتب أي قيمة في ملف الحاويات.
-4. إضافة خطوة تحقّق في CI تشغّل `docker compose config` (تحليل ثابت) قبل `docker compose up --build` `[pending]`، ثم `curl /api/health` بدل انتظار `wait_http` اليدوي.
-5. تحديث §1 و§3 و§6 و§10 من هذا الكتاب، وتحديث §4 و§5 من `docs/DELIVERY.md`.
+**ثلاث قواعد لا تُنقض في هذا التكوين:**
 
-> **العزل والحماية:** بيئة العزل (sandbox) في الطور 5 من `docs/SPEC.md` هي أيضًا Docker-based وغير مسلَّمة `[pending]`. إن لم يكن Docker متوفرًا على المُضيف تُبلَّغ المرحلة كـ **blocked** ولا تُزيَّف (`docs/SPEC.md §6 Phase 5 DoD`).
+1. **لا أسرار في ملفات الحاويات.** `POSTGRES_PASSWORD` و`NEXUS_JWT_SECRET` و`NEXUS_ENCRYPTION_KEY` تُقرأ حصريًا بصيغة `${VAR:?…}` من بيئة المشغّل/`.env`؛ لا قيمة مكتوبة في `docker-compose.yml` ولا في أي `Dockerfile`، ولا قيمة افتراضية لثلاثة منها.
+2. **Origin مُصرَّح به.** `NEXUS_ALLOWED_ORIGINS` هو قائمة Origins المسموح بها في مصافحة WebSocket والجسر (`backend/app/main.py`)؛ في الحاويات يجب أن يضم الأصل الذي يفتحه المتصفح فعليًا (`http://127.0.0.1:3000` افتراضيًا)، وعند وضع الكومة خلف proxy عام أضِف الأصل العام هناك — القائمة لا تُشتق تلقائيًا من `Host`.
+3. **البيئة مُعلَنة صراحة.** `NEXUS_ENV` يُضبط على `production` في الكومة (القيمة الافتراضية في `backend/app/core/config.py` هي `development`)، وهو ما يمنع الاعتماد على وضع التطوير عند تغيير السلوك المستقبلي المرتبط به.
+4. **لا تعريض على الشبكة.** المنافذ منشورة على `127.0.0.1` حصرًا (`127.0.0.1:8000:8000` و`127.0.0.1:3000:3000`)، و`5432` غير منشور أصلًا. الربط داخل الحاوية على `0.0.0.0` ضروري ليعمل تمرير الشبكة، والمنشور يبقى loopback.
+5. **لا حاوية للجسر المحلي.** `integrations/browser_bridge/` يرفض أي رابط غير loopback في `integrations/browser_bridge/protocol.py`، ولا نقطة بدء مستقلة له؛ تشغيله في حاوية يعرض المتصفح الحقيقي للشبكة ويخالف `docs/SPEC.md §3.2`. لذلك يبقى الجسر على المضيف، وتبقى شريحة تشغيله كخدمة `[pending]`.
 
----
+**الحالات المُتحقَّق منها ومواطن النقص (بدون تجميل):**
+
+- ✅ إقلاع الكومة وفحوص صحتها مُتحقَّق منها في CI: مهمة `containers` في `.github/workflows/ci.yml` تبني الصورتين، وتشغّل `docker compose config` قبل `up`، وتنتظر `healthy` لكل خدمة، ثم تثبت `GET /api/health` من الخلفية ومن خلال وكيل الواجهة، و`status: ok` و`database: ok` من `SELECT 1` الحقيقي على PostgreSQL.
+- ✅ ترحيل Alembic على PostgreSQL فارغ مُتحقَّق منه في نفس المهمة (سجل `Running upgrade → 0001_initial_schema`).
+- ⛔ **غير مُتحقَّق منه:** `alembic downgrade -1` على PostgreSQL (يتطلب مرحلَين؛ مُدرج كثغر في §4.4 من `docs/DELIVERY.md`)، وحجم احتياطي/استعادة مُجرَّب، وTLS، وسجل صور (registry) وتوقيع. كل ادّعاء بإحداها كذب.
+- ⛔ **الطور 5 من `docs/SPEC.md` (sandbox العزل) ما زال غير مُسلَّم**: الحاويات هنا تُشغّل الكومة، لا تُعزل تنفيذ وكلاء. إن لم يكن Docker متوفرًا على المُضيف تُبلَّغ تلك المرحلة كـ **blocked** ولا تُزيَّف (`docs/SPEC.md §6 Phase 5 DoD`).
+
+**متى تُستعمل الحاويات ومتى لا:** وضع `vite preview` يخدم أثرًا ثابتًا عبر خادم معاينة Vite — صالح للمحاكاة المحلية والاستعراض، وليس خادم إنتاج مُقوَّى (لا TLS، لا ضغط، لا تحديد معدّل). النشر الحقيقي يتطلب خادمًا ثابتًا مُدَارًا أو CDN أمام TLS، وهو ما زال `[pending]`.
 
 ## 7. خط النشر: ما الذي يفحصه وما الذي يُتوقَّع منه
 
@@ -269,6 +292,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | `npx tsc --noEmit` يفشل على ملف اختبار | `noUnusedLocals/noUnusedParameters: true` | احذف المتغيّرات غير المستخدمة | لا تُرخِ صرامة `tsconfig.json` |
 | الخادم لا يستجيب من وكيل المعاينة | ربط على `127.0.0.1` بدل `0.0.0.0` | تأكد أن `server.host: '0.0.0.0'` و`allowedHosts: true` باقيان في `vite.config.ts` | افحص `curl -v http://127.0.0.1:3000/` محليًا |
 | `did not become ready at …` في CI | الخدمة ماتت عند الإقلاع | اقرأ آخر 40 سطرًا من `::group::backend log` / `frontend log` في السجل | استنسخ خط CI (npm ci + uvicorn + wait_http) محليًا |
+| حاوية `frontend` تموت فور الإقلاع بـ`EACCES` على `vite.config.ts.timestamp-*.mjs` | مجلد العمل `/src` في الصورة مملوك لـroot و`vite` يكتب config المحوَّل بجانبه | تأكد أن الصورة تنفّذ `chown node:node /src` قبل `USER node` (وفحص العقد يحميه) | أعد البناء: `docker compose build frontend` ثم `up -d` |
 | قاعدة بيانات فارغة بعد `alembic upgrade head` | مسار نسبي مختلف بين الخادم والمرحّل | استخدم مسارًا **مُطلقًا** في `NEXUS_DATABASE_URL` (نفس ما يفعله CI) | احذف ملف SQLite ثم أعد `alembic upgrade head` |
 | `npx playwright test`: `browserType.launch: … executable doesn't exist` | متصفحات غير مثبَّتة | `npx playwright install --with-deps chromium` | تحقّق من صلاحيات الكتابة على مجلد تخزين المتصفحات المؤقت |
 | فشل على `forbidOnly` في CI | `test.only` متروك | احذف `.only` | `npx playwright test --list` تُظهر ما سيُنتقى |
@@ -302,19 +326,22 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | مُدقّق ملف CI | `node tests/ci/check-ci-workflow.mjs` | ✅ **31 passed, 0 failed** (يشمل 4 فحوصات تُبقي بوابة الوثائق موصولة بمهمة `validate`) |
 | مُدقّق الوثائق | `node tests/ci/check-delivery-docs.mjs` | ✅ **60 passed, 0 failed** — البنية، أوامر npm، وجود المسارات، المنافذ/الصحة/المتغيّرات، وتكوين الحاويات |
 | تشغيل الواجهة | `npm run dev` | ✅ يخدم على `:3000` |
-| الحاويات | `docker --version` | ⛔ غير متوفر — **متوقع تمامًا**: لا يوجد تكوين حاويات (§6) |
+| الحاويات | `docker --version` | ⛔ غير متوفر في بيئة التسليم (Node 22.22.3 · Python 3.11.2) — لذلك **لم يُنفَّذ** `docker compose up` محليًا في هذا التسليم؛ الإقلاع وفحوص الصحة مُنفَّذان في CI (مهمة `containers`) والنتيجة تُقرأ من check runs للرأس لا من هذا السطر |
+| إقلاع الكومة في CI | مهمة `containers` — `docker compose config` → `build` → `up -d` → انتظار `healthy` → `curl /api/health` | ✅ **نجحت** على رأس هذا التسليم: الصورتان تُبنَيان، والخدمات الثلاث `healthy`، و`/api/health` يردّ `status: ok` و`database: ok` مباشرة ومن خلال وكيل الواجهة، وPostgreSQL 16.16 بمخطط مُهاجَر (23 جدولًا في `public` مع `Running upgrade` في سجل الخلفية)، و`NEXUS_RUN_MIGRATIONS=0` يتخطى الترحيل فعلًا |
+| أول تشغيلَين للحاويات في CI | نفس المهمة | ⛔ **أحمر ثم أخضر**: الأول فشل بعد بناء ناجح، والثاني فشل بـ`EACCES: permission denied, open '/src/vite.config.ts.timestamp-….mjs'` — لأن مجلد عمل صورة الواجهة كان مملوكًا لـroot. سبب العطل يظهر الآن في `::error::` annotations لنفس المهمة، فلا يُشخَّص بالتخمين |
+| تكوين الحاويات (ثابت) | `python3 - <<'PY'` تحليل YAML + `tests/acceptance/test_container_config.py` | ✅ 32 فحصًا: الخدمات، المنافذ loopback-only، فحوص الصحة، `${VAR:?}` بلا أسرار، `.dockerignore` |
 | بناء الإنتاج | `npm run build` | ✅ `✓ 37 modules transformed`؛ المخرجات `frontend/dist/index.html` + أصلَين (JS ‏173.51 kB، CSS ‏1.30 kB) |
 | تقديم الأثر المبني | `npx vite preview` | ✅ `200` على `:4173` ويخدم `frontend/dist` مع `lang="ar" dir="rtl"` |
 | الوكيل بدون خلفية | `curl http://127.0.0.1:3000/api/agents` | ⚠️ `500` مع `[vite] http proxy error: /api/agents` و`connect ECONNREFUSED 127.0.0.1:8000` في سجل المطوّر — **هذا هو سطر §9 الأول للأعطال، وهو متوقع** |
 | إعادة الفحص على نسخة نظيفة | `git clone` للفرع ثم تشغيل المُدقِّقَين داخلها | ✅ 60 passed, 0 failed — يُثبت أن الفحص لا يعتمد على `node_modules` أو `.venv` أو مخرجات بناء محلية |
 
-**ما لم يُتح فحصه هنا وبصراحة:** `docker compose up` (لا يوجد ملف)، والرحلات E2E الثمانية (تتطلب `backend/app/main.py` `[pending]`). ادّعاء خُضرة أيٍّ منهما يكون كذبًا؛ كلاهما مذكور في `docs/DELIVERY.md` §3 وفي هذا الكتاب بعلامة `[pending]`.
+**ما لم يُتح فحصه هنا وبصراحة:** `docker compose up` و`docker compose config` (لا Docker في بيئة التسليم) — فُحِصا ثابتًا بـ YAML/اختبارات pytest ونُفِّذا فعليًا في مهمة `containers` من CI؛ و`alembic downgrade -1` على PostgreSQL لم يُنفَّذ مطلقًا. ادّعاء خُضرة أيٍّ منها محليًا يكون كذبًا. الفجوات مسجَّلة في §6 أعلاه وفي §4.4 و§6 من `docs/DELIVERY.md`.
 
 ---
 
 ## 11. حدود التشغيل المعروفة (Known operational limits)
 
-1. **لا يوجد وضع «خادم واحد»:** لا سكربت موحَّد في `package.json` يرفع الواجهة والخلفية معًا؛ النشر الآن إدارتا عمليتَين منفصلتان إلى أن تُسلَّم الحاويات أو غلاف Electron `[pending]`.
+1. **وضع «خادم واحد» متوفر عبر الحاويات فقط:** `docker compose up -d` يرفع الواجهة والخلفية وPostgreSQL بأمر واحد (§6)، بينما المسار المباشر بلا Docker يبقى إدارتَين منفصلتين لعمليتَين؛ ولا سكربت موحَّد في `package.json` يجمعهما، وغلاف Electron ما زال `[pending]`.
 2. **لا إشراف ذاتي (supervision) ولا إعادة تشغيل تلقائية:** `docs/SPEC.md §13.3` يطلبها للتشغيل غير المراقَب؛ لم تُبنَ.
 3. **مفتاح الإيقاف القسري (kill switch) وصندوق الموافقات وصلاحيات RBAC** موصوفة في `docs/SPEC.md` ولم تُنفَّذ؛ لا تُعَدَّل أي سياسة تشغيل على افتراض أنها موجودة.
 4. **`docs/IMPLEMENTATION_STATUS.md` و`docs/DEVELOPMENT_LOG.md` غير مسلَّمتَين** `[pending]` رغم أن `docs/SPEC.md §11` يطلبهما: فلا تُحدِّثهما، بل اجعل `docs/DELIVERY.md` §2 هو المرجع إلى أن تُسلَّما.

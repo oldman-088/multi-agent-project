@@ -10,6 +10,12 @@ build/
 dist/
 .eggs/
 
+# Environment files — local secrets live here, never in git (AGENTS.md §4).
+# The tracked template is `.env.example`; `.env` itself is also .dockerignore'd.
+.env
+.env.*
+!.env.example
+
 # Frontend build output and logs
 frontend/dist/
 *.log

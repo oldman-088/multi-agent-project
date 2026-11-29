@@ -1,0 +1,125 @@
+# =============================================================================
+# NEXUS AGENT OS — local container stack (backend + frontend + PostgreSQL 16)
+#
+# Task: AATM-cd55e4a7-3b58-46b4-924c-47f5289481ca. Ops guide: docs/DEPLOYMENT.md
+# §2.5 + docs/RUNBOOK.md §6. Every claim in this file is checked by
+# tests/acceptance/test_container_config.py, and the stack is booted for real in
+# the `containers` job of .github/workflows/ci.yml.
+#
+# REQUIRED READING BEFORE THE FIRST `up`
+#   1. Secrets are NEVER written here. `POSTGRES_PASSWORD`, `NEXUS_JWT_SECRET`
+#      and `NEXUS_ENCRYPTION_KEY` are read from the operator's environment
+#      (compose loads `.env` automatically) with `${VAR:?…}`, so an unset value
+#      fails `docker compose config` instead of booting with a default. Copy
+#      `.env.example` to `.env` and fill it; `.env` is git- AND docker-ignored.
+#   2. Ports are published to loopback ONLY (docs/SPEC.md §3.2 keeps this
+#      project off the network). Nothing here exposes the browser bridge, and
+#      no `bridge` service exists in compose by design: the bridge must bind to
+#      127.0.0.1 on the host and talks to a real browser profile
+#      (integrations/browser_bridge/protocol.py rejects any other bind), so a
+#      container would break its security invariant. See docs/DEPLOYMENT.md §5.
+#   3. `NEXUS_DATABASE_URL` points at the compose `db` service on purpose; the
+#      repository default is SQLite (docs/SPEC.md §4.2). To use an existing
+#      PostgreSQL instead, set the variable in your shell — it overrides the
+#      value below and `db` can be scaled down with `--no-deps`.
+# =============================================================================
+
+name: nexus-agent-os
+
+services:
+  db:
+    image: postgres:16-alpine
+    # No `ports:` entry: PostgreSQL is reachable from the compose network only.
+    # If a host client is genuinely needed, publish loopback explicitly:
+    #   ports: ["127.0.0.1:5432:5432"]
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_DB: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - copy .env.example to .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # `pg_isready` answers "can the postmaster accept a connection", which is
+      # the readiness signal `backend` waits for before running migrations.
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    image: nexus-agent-os-backend:${NEXUS_IMAGE_TAG:-local}
+    # The compose DNS name is `db`, and the async driver is normalised by
+    # `backend/app/core/db.py::normalize_async_database_url` (`asyncpg` is
+    # installed by the `[postgres]` extra in pyproject.toml).
+    environment:
+      NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - copy .env.example to .env}@db:5432/nexus
+      # The two values `backend/app/core/config.py` would otherwise default to
+      # ephemeral development keys. Declaring them required is what stops a
+      # container from silently signing sessions with a known key.
+      NEXUS_JWT_SECRET: ${NEXUS_JWT_SECRET:?NEXUS_JWT_SECRET is required - use a long random value}
+      NEXUS_ENCRYPTION_KEY: ${NEXUS_ENCRYPTION_KEY:?NEXUS_ENCRYPTION_KEY is required - a Fernet key}
+      # Origin/Host guard for the WebSocket endpoint (`backend/app/main.py`) and
+      # the bridge handshake; must list the origin the browser actually uses.
+      NEXUS_ALLOWED_ORIGINS: ${NEXUS_ALLOWED_ORIGINS:-http://127.0.0.1:3000,http://localhost:3000}
+      NEXUS_ENV: ${NEXUS_ENV:-production}
+      NEXUS_DEFAULT_AUTONOMY_LEVEL: ${NEXUS_DEFAULT_AUTONOMY_LEVEL:-3}
+      NEXUS_MIN_USERSCRIPT_VERSION: ${NEXUS_MIN_USERSCRIPT_VERSION:-1.0.0}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Only needed when NEXUS_DATABASE_URL is overridden to SQLite in the
+      # container (/app/data). The PostgreSQL path writes nothing here.
+      - backend-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import json,sys,urllib.request as u; r=u.urlopen('http://127.0.0.1:8000/api/health', timeout=4); sys.exit(0 if r.status == 200 and json.load(r).get('status') == 'ok' else 1)
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/frontend.Dockerfile
+    image: nexus-agent-os-frontend:${NEXUS_IMAGE_TAG:-local}
+    environment:
+      # Proxy target for `vite preview` (`vite.config.ts` → `preview.proxy`),
+      # which is how `/api` and `/ws` reach the backend while the frontend code
+      # keeps using relative URLs (AGENTS.md §6).
+      API_BASE_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  # Named volumes, so a `docker compose down` (without -v) keeps the data.
+  postgres-data:
+  backend-data:
