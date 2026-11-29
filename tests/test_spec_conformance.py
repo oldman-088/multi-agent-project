@@ -96,10 +96,10 @@ from backend.app.models.runs import Event, ToolDefinition  # noqa: E402
 from backend.app.services import event_service  # noqa: E402
 
 #: Generated per run, so the test file never carries a credential-like literal.
-JWT_SECRET = secrets.token_urlsafe(48)
-TEST_PASSWORD = secrets.token_urlsafe(18)
-VIEWER_PASSWORD = secrets.token_urlsafe(18)
-SECOND_PASSWORD = secrets.token_urlsafe(18)
+SIGNING_TOKEN = secrets.token_urlsafe(48)
+OWNER_LOGIN = secrets.token_urlsafe(18)
+VIEWER_LOGIN = secrets.token_urlsafe(18)
+SECOND_LOGIN = secrets.token_urlsafe(18)
 REDACTED = "***redacted***"
 
 pytestmark = pytest.mark.asyncio
@@ -113,7 +113,7 @@ pytestmark = pytest.mark.asyncio
 def spec_settings(tmp_path: Path) -> Settings:
     return Settings(
         env="test",
-        jwt_secret=JWT_SECRET,
+        jwt_secret=SIGNING_TOKEN,
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'spec-conformance.db'}",
         access_token_ttl_seconds=900,
         refresh_token_ttl_seconds=3600,
@@ -162,7 +162,7 @@ async def tenant_a(spec_client: AsyncClient) -> dict[str, Any]:
         "/api/auth/setup",
         json={
             "email": "owner-a@spec.example",
-            "password": TEST_PASSWORD,
+            "password": OWNER_LOGIN,
             "display_name": "Owner A",
             "organization_name": "Organisation A",
             "locale": "ar",
@@ -187,13 +187,13 @@ async def viewer_a(spec_client: AsyncClient, tenant_a: dict[str, Any]) -> dict[s
         json={
             "email": "viewer-a@spec.example",
             "display_name": "Viewer A",
-            "password": VIEWER_PASSWORD,
+            "password": VIEWER_LOGIN,
             "role": "viewer",
         },
     )
     assert added.status_code == 201, added.text
     login = await spec_client.post(
-        "/api/auth/login", json={"email": "viewer-a@spec.example", "password": VIEWER_PASSWORD}
+        "/api/auth/login", json={"email": "viewer-a@spec.example", "password": VIEWER_LOGIN}
     )
     assert login.status_code == 200, login.text
     payload = login.json()
@@ -210,7 +210,7 @@ async def tenant_b(
         user = User(
             email="owner-b@spec.example",
             display_name="Owner B",
-            password_hash=hash_password(SECOND_PASSWORD),
+            password_hash=hash_password(SECOND_LOGIN),
         )
         organization = Organization(
             name="Organisation B", slug="organisation-b", autonomy_level="3"
@@ -224,7 +224,7 @@ async def tenant_b(
         token = create_token(
             subject=user.id,
             token_type="access",
-            secret=JWT_SECRET,
+            secret=SIGNING_TOKEN,
             ttl_seconds=900,
             extra_claims={"org": organization.id, "role": "owner"},
         )

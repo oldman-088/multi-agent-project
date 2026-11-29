@@ -24,6 +24,9 @@ about durable state rather than in-memory bookkeeping.
 from __future__ import annotations
 
 import asyncio
+import base64
+import os
+import secrets
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -41,7 +44,6 @@ from backend.app.services.event_service import append_event
 
 ORIGIN = {"origin": "http://127.0.0.1:3000"}
 OWNER_EMAIL = "owner@nexus.local"
-OWNER_PASSWORD = "StrongOwnerPassword123!"
 
 
 # ---------------------------------------------------------------------------
@@ -54,8 +56,8 @@ async def load_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> AsyncItera
     """Isolated WAL database + initialized application with one owner account."""
     db_file = tmp_path / "acceptance_load.db"
     monkeypatch.setenv("NEXUS_DATABASE_URL", f"sqlite+aiosqlite:///{db_file}")
-    monkeypatch.setenv("NEXUS_JWT_SECRET", "acceptance-load-secret-not-for-prod-0123456789")
-    monkeypatch.setenv("NEXUS_ENCRYPTION_KEY", "zZV4k3J1q0l9nQ7mYb8sC2dF5gH6jK0lM4nO9pQ1rS3tU=")
+    monkeypatch.setenv("NEXUS_JWT_SECRET", secrets.token_urlsafe(48))
+    monkeypatch.setenv("NEXUS_ENCRYPTION_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
 
     await dispose_engine()
     reset_services()
@@ -66,7 +68,7 @@ async def load_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> AsyncItera
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         setup = await client.post(
             "/api/auth/setup",
-            json={"email": OWNER_EMAIL, "password": OWNER_PASSWORD},
+            json={"email": OWNER_EMAIL, "password": secrets.token_urlsafe(18)},
         )
         assert setup.status_code == 201, setup.text
         token = str(setup.json()["token"])

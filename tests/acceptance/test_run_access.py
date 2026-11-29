@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Any
 
 import httpx
@@ -43,7 +44,7 @@ async def test_run_creation_cannot_attach_another_tenants_conversation(
         json={
             "organization_name": "Tenant B",
             "email": "owner-b@example.invalid",
-            "password": "StrongPasswordB123!",
+            "password": secrets.token_urlsafe(18),
         },
     )
     assert registration.status_code == 201
