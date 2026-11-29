@@ -98,6 +98,8 @@ jobs:
         run: node tests/ci/check-ci-workflow.mjs
       - name: Validate the runbook and delivery documents
         run: node tests/ci/check-delivery-docs.mjs
+      - name: Validate required development, status, UI, deployment, and security docs
+        run: node tests/ci/check-required-docs.mjs
 
   # TypeScript gate. Guarded at STEP level on the TypeScript project file:
   # `tsc --noEmit` reads tsconfig.json, so the job only does work when a TS

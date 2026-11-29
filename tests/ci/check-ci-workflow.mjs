@@ -15,9 +15,8 @@
  *   - it has a TypeScript type-check job;
  *   - it has an E2E job that starts a local frontend + backend and runs
  *     Playwright against them;
- *   - the always-run `validate` job also gates the operations documentation
- *     (docs/RUNBOOK.md, docs/DELIVERY.md) via tests/ci/check-delivery-docs.mjs,
- *     and `docs/**` is part of the trigger paths;
+ *   - the always-run `validate` job gates operations docs and the required
+ *     SPEC §11 documentation slice, and `docs/**` is part of trigger paths;
  *   - every slice-presence guard is a valid GitHub Actions expression placed on
  *     the step that needs the slice (never on a job-level `if`).
  */
@@ -89,6 +88,10 @@ section('Operations-documentation gate', () => {
   check(
     'runs the runbook/delivery documentation validator',
     has(content, 'node tests/ci/check-delivery-docs.mjs')
+  );
+  check(
+    'runs the SPEC §11 required-documents validator',
+    has(content, 'node tests/ci/check-required-docs.mjs')
   );
   check('triggers on documentation changes', has(content, '"docs/**"'));
   const docsGate = content.indexOf('node tests/ci/check-delivery-docs.mjs');
