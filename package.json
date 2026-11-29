@@ -10,8 +10,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "i18n:check": "node scripts/check-i18n.mjs",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:a11y": "playwright test --config=tests/a11y/playwright.config.ts",
+    "screenshots": "UPDATE_SCREENSHOTS=1 playwright test --config=tests/a11y/playwright.config.ts tests/a11y/screenshots.a11y.spec.ts"
   },
   "dependencies": {
     "react": "^18.3.1",
