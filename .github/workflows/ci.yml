@@ -14,6 +14,10 @@ name: ci
 # drift from what the pipeline really does. `docs/**` is therefore part of the
 # trigger paths below: a documentation-only change must still be verified.
 #
+# The `run_qa_checks` job is the named merge gate for the orchestration slice:
+# it runs the `run_qa_checks` function (backend/app/orchestrator/qa.py) and
+# turns a failing quality check into a failing (merge-blocking) CI job.
+#
 # It does NOT start the services for you outside CI: the E2E job starts the
 # backend (uvicorn) and the frontend dev server itself, waits for both to be
 # healthy and then runs `playwright test`.
@@ -158,6 +162,35 @@ jobs:
       - name: Run the project check script
         if: ${{ hashFiles('scripts/check.sh') != '' }}
         run: bash scripts/check.sh
+
+  # Named merge gate for the orchestration slice: runs the `run_qa_checks`
+  # function (backend/app/orchestrator/qa.py) — ruff check, ruff format
+  # --check, mypy strict and pytest scoped to backend/app/orchestrator and its
+  # tests. The function exits non-zero when any quality check fails, so a red
+  # run of this job blocks the merge exactly when quality fails. The
+  # whole-repository gate remains the `check` job above; this one is the fast,
+  # task-scoped gate for the DAG/scheduler/QA deliverables that must stay green
+  # on the branch head. As everywhere in this file, the slice-presence guards
+  # are step-level hashFiles conditions (never a job-level `if`), and no new
+  # NEXUS_* variable is introduced, so the docs validators stay satisfied.
+  run_qa_checks:
+    name: QA checks (orchestration merge gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [validate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        if: ${{ hashFiles('backend/app/orchestrator/qa.py') != '' }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+      - name: Run the orchestration QA gate (run_qa_checks)
+        if: ${{ hashFiles('backend/app/orchestrator/qa.py') != '' }}
+        run: python -m backend.app.orchestrator --scope orchestrator
 
   # End-to-end gate: starts the backend and the frontend locally, waits for both
   # to be healthy, then runs the Playwright usage-journey suite against them.
