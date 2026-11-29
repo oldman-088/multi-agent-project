@@ -4,7 +4,7 @@
 # Verifies all Python slices in the NEXUS AGENT OS repository:
 #   style   — ruff check + ruff format --check (orchestrator, backend, integrations, tests)
 #   types   — mypy strict (orchestrator, backend, integrations)
-#   tests   — pytest (tests/orchestrator + tests/acceptance, including Alembic reversibility)
+#   tests   — pytest (orchestrator, acceptance, spec/deployment conformance, bridge, and black-box API compliance)
 #
 # Usage:
 #   scripts/check.sh            # style + types + tests
@@ -67,15 +67,15 @@ if [[ "$MODE" == "all" || "$MODE" == "types" ]]; then
 fi
 
 if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
-  run "pytest (orchestrator + full-flow acceptance + spec/deployment conformance)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py -q
-  # Userscript ↔ bridge contract (SPEC §6 Phase 1.3): schema mirror, adapter files,
-  # embedded bundle contents, and the metadata/permission contract. The bundle is a
-  # build artifact, so it is rebuilt here first rather than trusting a stale copy.
+  # pytest via `"$PYTHON" -m` so a venv without console scripts still works; the
+  # userscript contract suite from SPEC §6 Phase 1.3 rides in this same run.
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py -q
+  # The userscript bundle is a build artifact: rebuild it here rather than trusting a
+  # stale copy in `integrations/userscript/dist/` (which is git-ignored).
   if command -v node >/dev/null 2>&1; then
     run "userscript bundle build" node integrations/userscript/src/build.mjs
-    run "userscript ↔ bridge contract tests" "$PYTHON" -m pytest tests/test_userscript_bundle.py -q
   else
-    echo "── skipping userscript contract tests (node is not installed) ──"
+    echo "── skipping the userscript bundle build (node is not installed) ──"
   fi
 fi
 
