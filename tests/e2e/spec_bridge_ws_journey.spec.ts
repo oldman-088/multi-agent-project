@@ -231,13 +231,16 @@ async function stopBridge(bridge: BridgeHandle | undefined): Promise<void> {
 /**
  * A blank document on the allow-listed origin.
  *
- * The journey needs a page origin to open a WebSocket with, not the SPA: routing the
- * response here keeps the app bundle (and therefore every request the app would make to
- * the shared backend) out of a test that is about the bridge protocol. Playwright routing
- * does not intercept WebSockets, so the bridge socket still reaches the spawned runner.
+ * The journey needs a page origin to open a WebSocket with, not the SPA: fulfilling one
+ * path keeps the app bundle — and every request the app would make against the shared CI
+ * backend — out of a protocol test.
+ *
+ * The route must stay path-scoped. A `**` pattern captures the WebSocket upgrade too, so
+ * the bridge socket dies in the handshake and the only symptom is a `waitForFunction`
+ * timeout on `__bridge` (proved by the first CI run of this fixture).
  */
 async function openFixture(page: Page): Promise<void> {
-  await page.route('**/*', (route) =>
+  await page.route('**/__bridge_fixture__', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'text/html',
