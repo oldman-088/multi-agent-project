@@ -123,6 +123,12 @@ jobs:
       # and docs/ACCEPTANCE.md, so the report cannot drift from the status tables.
       - name: Validate the progress report against the status documents
         run: node tests/ci/check-progress-report.mjs
+      # The committed RTL/LTR screenshot baselines are inventory-checked here,
+      # without a browser: a pull request that adds a page but forgets its
+      # Arabic/English baseline (or leaves an orphan PNG behind) fails in this
+      # always-on job, independent of whether the `a11y` browser job ran.
+      - name: Validate the RTL/LTR screenshot baseline inventory
+        run: node tests/ci/check-a11y-snapshots.mjs
 
   # TypeScript gate. Guarded at STEP level on the TypeScript project file:
   # `tsc --noEmit` reads tsconfig.json, so the job only does work when a TS
@@ -448,10 +454,78 @@ jobs:
           wait_http "${FRONT}/" "frontend"
 
           # --- Run the E2E suite ------------------------------------------
+          # The accessibility/RTL screenshot suite is deliberately NOT run here:
+          # it has its own merge-blocking job (`a11y`) so an accessibility or
+          # RTL regression fails a job named after what broke instead of hiding
+          # inside the E2E log. See the `a11y` job below.
           echo ":: Running Playwright E2E against ${FRONT} (API ${API})"
           npx playwright test
-          echo ":: Running Playwright accessibility and RTL/LTR screenshot suite"
-          npm run test:a11y
+
+  # Accessibility + RTL/LTR gate (docs/SPEC.md §8.2 and §9).
+  #
+  # Why a dedicated job: this is the regression gate for two properties that
+  # ordinary unit tests cannot prove — WCAG A/AA compliance measured on the
+  # real rendered DOM (including computed color contrast, which jsdom cannot
+  # compute) and the mirrored RTL/LTR layout in a real browser. It runs on
+  # every push to `main` and every pull request that touches the frontend, the
+  # a11y suite, the screenshot baselines, the CI file or the docs, so the claim
+  # "accessibility and RTL are verified" is re-proven continuously instead of
+  # once in a session log.
+  #
+  # It runs its OWN Vite dev server on the `a11y` config's port and does not
+  # need the backend: the suite installs its API fixtures through Playwright
+  # routing (`tests/a11y/support/pages.ts`), so a red result is genuinely an
+  # accessibility/RTL defect, never a missing backend. Every step is gated on a
+  # STEP-level presence check (never a job-level `if` with hashFiles).
+  a11y:
+    name: Accessibility + RTL/LTR screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [validate]
+    env:
+      # The suite mocks every /api response itself; this keeps any stray
+      # relative call pointed at a loopback origin instead of a real host.
+      API_BASE_URL: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Same Node 22 requirement as `typecheck` and `e2e` (Vitest 5 /
+          # Vite 8 engines).
+          node-version: "22"
+
+      - name: Install Node dependencies
+        if: ${{ hashFiles('tests/a11y/**') != '' }}
+        run: npm ci
+
+      # The static inventory half of the gate: no browser needed, so a missing
+      # or orphaned baseline is reported even when the browser install fails.
+      - name: Validate the RTL/LTR screenshot baseline inventory
+        if: ${{ hashFiles('tests/a11y/**') != '' }}
+        run: node tests/ci/check-a11y-snapshots.mjs
+
+      - name: Install Playwright Chromium
+        if: ${{ hashFiles('tests/a11y/**') != '' }}
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the axe and RTL/LTR screenshot suite
+        if: ${{ hashFiles('tests/a11y/**') != '' }}
+        run: npm run test:a11y
+
+      # A failed run leaves the fresh captures and the axe report behind, so a
+      # failure can be diagnosed (and a baseline refreshed deliberately) from the
+      # job itself instead of a locally irreproducible browser.
+      - name: Upload the RTL/LTR captures and the accessibility report
+        if: ${{ always() && hashFiles('tests/a11y/**') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: a11y-rtl-screenshots
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 14
+          if-no-files-found: warn
+
   # Container gate: the ONLY job that touches Docker, and therefore the only
   # place the compose stack is actually built and booted. `docs/RUNBOOK.md` §6
   # and `docs/DEPLOYMENT.md` §2.5 describe the same sequence;

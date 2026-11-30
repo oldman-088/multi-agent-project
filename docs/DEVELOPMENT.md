@@ -52,12 +52,21 @@ node tests/ci/check-required-docs.mjs
 
 `.github/workflows/ci.yml` يفعّل CI على Pull Requests وعلى تغييرات `docs/**` والملفات المحددة، ويحتوي:
 
-1. `validate`: مدقق workflow، مدقق RUNBOOK/DELIVERY، ومدقق الوثائق الإلزامية.
+1. `validate`: مدقق workflow، مدقق RUNBOOK/DELIVERY، مدقق الوثائق الإلزامية، مدقق تقرير التقدّم، ومدقق جرد لقطات RTL/LTR (`tests/ci/check-a11y-snapshots.mjs` — بلا متصفح).
 2. `typecheck`: `npm ci` ثم `npx tsc --noEmit` و`npm test` و`npm run build` إذا كان `tsconfig.json` موجودًا، ثم `npm run build:userscript` و`npm run typecheck:userscript` و`npm run test:userscript` إذا كان `integrations/userscript/src/build.mjs` موجودًا.
 3. `check`: تثبيت `.[test]` ثم `bash scripts/check.sh` إذا كان السكربت موجودًا. السكربت نفسه يشغّل ruff lint/format وmypy وpytest (`tests/orchestrator`, `tests/acceptance`, `tests/test_spec_conformance.py`, `tests/test_browser_bridge_app.py`)، ثم يبني حزمة المستخدم النص ويشغّل عقد الجسر↔النص `tests/test_userscript_bundle.py` (يتخطّى البناء إن لم يوجد `node`).
 4. `e2e`: يكتشف الشرائح، يثبت الاعتماديات، يرحّل قاعدة البيانات، يبدأ uvicorn وVite، ينتظر `/api/health` وواجهة الويب، ثم يشغّل Playwright. المهمة تستخدم `127.0.0.1:8000`/`:3000` وقيم أسرار مؤقتة خاصة بالـ runner؛ لا تنسخها إلى أي بيئة.
+5. `run_qa_checks`: بوابة الدمج الخاصة بشرائح التنسيق (`python -m backend.app.orchestrator --scope orchestrator`).
+6. `a11y`: بوابة الوصولية وRTL/LTR: `npm ci`، ثم جرد اللقطات (`check-a11y-snapshots.mjs`)، ثم `npx playwright install --with-deps chromium`، ثم `npm run test:a11y` على Vite محلي مع ردود API مُثبَّتة داخل الحزمة (لا حاجة إلى الخلفية)، ثم رفع `test-results/` و`playwright-report/` كأثر `a11y-rtl-screenshots`. لا تُعيد هذه المهمة كتابة أي لقطة ملتزمة.
+7. `containers`: بناء وتهيئة كومة `docker compose` وفحوص صحتها؛ المهمة الوحيدة التي تلمس Docker.
 
-وجود job `e2e` في YAML لا يعني أن كل رحلة نجحت على كل commit: تقرير GitHub Checks على رأس الفرع هو المصدر للحالة الفعلية. `scripts/check.sh` لا يشغّل Playwright أو اختبار frontend؛ لهذه أوامر مستقلة أعلاه. لا يفرض المسار الحالي ESLint أو ترحيلات PostgreSQL؛ حزمة المستخدم النص تُبنى وتُختبر في `typecheck` وفي `scripts/check.sh`.
+### 3.1 لقطات RTL/LTR — كيف تُلتقط وتُحدَّث
+
+- مصدر الحقيقة الوحيد للقطات: `tests/a11y/support/snapshots.ts` (كل صفحة في `ar` و`en` + `fa` لشاشتين، بمقاس `1280×800`). أي صفحة جديدة في `MAIN_PAGES` تحتاج لقطتي `ar-rtl` و`en-ltr` وإلا فشلت مهمة `validate`.
+- لتحديث لقطة بعد تغيير تصميم مقصود: `npm run screenshots` (`UPDATE_SCREENSHOTS=1`) ثم مراجعة الفرق في الـ PR. لا يكتب CI اللقطة الملتزمة أبدًا.
+- لجرد اللقطات محليًا بلا متصفح: `node tests/ci/check-a11y-snapshots.mjs`.
+
+وجود job `e2e` في YAML لا يعني أن كل رحلة نجحت على كل commit: تقرير GitHub Checks على رأس الفرع هو المصدر للحالة الفعلية. كذلك وجود مهمة `a11y` لا يعني أن axe مرّ على رأس معيّن؛ راجع أثر `a11y-rtl-screenshots` للرأس نفسه. `scripts/check.sh` لا يشغّل Playwright أو اختبار frontend؛ لهذه أوامر مستقلة أعلاه. لا يفرض المسار الحالي ESLint أو ترحيلات PostgreSQL؛ حزمة المستخدم النص تُبنى وتُختبر في `typecheck` وفي `scripts/check.sh`.
 
 ## 4. قواعد التغيير
 

@@ -575,6 +575,7 @@ Each screen appears only in the phase where it works. The phase is shown in brac
 - **Userscript:** build, adapter schema validation, unit tests.
 - **i18n:** missing-key check for ar, en, fa.
 - **E2E:** Playwright against the running app + mock provider, including RTL screenshots and axe checks.
+- **Accessibility + RTL/LTR gate:** a dedicated CI job (`a11y`) re-runs axe and the RTL/LTR screenshot suite in real Chromium on every push and pull request, and uploads the captures as an artifact. The committed baselines are also inventory-checked without a browser in the always-on `validate` job (`tests/ci/check-a11y-snapshots.mjs`), so a page without its Arabic/English screenshot fails even when no browser runs. Baselines are refreshed only explicitly (`npm run screenshots`), never silently by CI.
 - **Migrations:** `alembic upgrade head` on an empty SQLite **and** an empty PostgreSQL database, and `downgrade -1` for the latest migration.
 - **Startup check:** backend health endpoint, worker heartbeat, bridge health.
 
@@ -621,19 +622,55 @@ nexus-agent-os/
 
 ## 11. REQUIRED DOCUMENTATION
 
-Keep these current, and update them at the end of every phase:
+Keep these current, and update them at the end of every phase. The **Status**
+column is the state of the artifact in this repository today, using the §3.3
+vocabulary (`Complete` = present and machine-verified; `Partial` = present with
+a stated gap; `Not started` = absent). Every `Complete` row is enforced by a
+test named in the **Verified by** column, so this table cannot drift from the
+tree: a missing or emptied document fails the always-on `validate` CI job. Rows
+marked `Not started` are tracked in `docs/IMPLEMENTATION_STATUS.md` §2 and must
+carry the `[pending]` marker wherever another document names them.
 
-- `docs/IMPLEMENTATION_STATUS.md`:
+| Document | Status | Content the document must carry | Verified by |
+|---|---|---|---|
+| `docs/IMPLEMENTATION_STATUS.md` | Complete | The slice/document matrix below, with the four columns `Feature \| Status (Complete / Partial / Not started / Blocked) \| Implementation path \| Tests \| Notes`, plus the documented-vs-delivered deltas | `tests/ci/check-required-docs.mjs`, `tests/ci/check-progress-report.mjs` (status tally, weights, percentages recomputed) |
+| `docs/DEVELOPMENT_LOG.md` | Complete | Per session: environment, work done, decisions, reused code, new dependencies, tests run with real results, known issues, next step | `tests/ci/check-required-docs.mjs` |
+| `docs/DEVELOPMENT.md` | Complete | The development loop and the CI jobs that enforce it (`validate`, `typecheck`, `check`, `run_qa_checks`, `e2e`, `a11y`, `containers`), with relative-API and logical-CSS rules | `tests/ci/check-required-docs.mjs`, `tests/ci/check-delivery-docs.mjs` |
+| `docs/INSTALL.md` | Complete | Prerequisites, setup, and health verification against `/api/health`; the CI-backed quality commands (`scripts/check.sh`, `npm test`) | `tests/ci/check-required-docs.mjs` |
+| `docs/DEPLOYMENT.md` | Complete | The line between CI and an actual deployment (CI is not a deployment); the local compose stack and what it does **not** promise | `tests/ci/check-required-docs.mjs`, `tests/ci/check-delivery-docs.mjs` |
+| `docs/RUNBOOK.md` | Complete | Startup steps, prerequisites, failure handling, and the `[pending]` legend every path claim is checked against | `tests/ci/check-delivery-docs.mjs` (paths, CI variables, job ids, port parity) |
+| `docs/UI_GUIDE.md` | Complete | `--nx-*` tokens, RTL rules (logical properties, `.ltr-island`, `:focus-visible`, skip-to-content), the route/component map and the axe gate | `tests/ci/check-required-docs.mjs`, `frontend/src/__tests__/accessibility.test.tsx` |
+| `docs/API.md` | Complete | The REST contract table the frontend client is generated against | `frontend/src/api/client-contract.test.ts` (docs ↔ `API_ENDPOINTS` in both directions) |
+| `docs/PROTOCOL.md` | Complete | Bridge ↔ userscript and backend ↔ bridge protocol: message schemas, states, commands, close codes | `tests/test_userscript_bundle.py`, `tests/acceptance/` (bridge contract tests) |
+| `docs/ADAPTERS.md` | Complete | How to write and test a provider adapter YAML (schema, validation, versioning/rollback) | `integrations/browser_bridge/adapters.py` contract tests |
+| `docs/ORCHESTRATION.md` | Complete | The single task-manifest contract: register schema, states, the §5.1 register snapshot and the §5.2 ready list | `tests/ci/check-progress-report.mjs` (ledger counts recomputed from the JSON block) |
+| `docs/ACCEPTANCE.md` | Complete | The requirement matrix (§2) and the eight journey records (§3) the progress report quotes | `tests/ci/check-progress-report.mjs` (matrix/journey tallies recomputed) |
+| `docs/SYSTEM_DESIGN.md` | Complete | Component boundaries and data flow as implemented, not as planned | `tests/ci/check-required-docs.mjs` style heading/structure checks |
+| `docs/TECHNICAL_DECISIONS.md` | Complete | The decision record with the alternative that was rejected and why | `tests/ci/check-required-docs.mjs` (presence, substance, heading and relative-link checks over the doc set) |
+| `docs/SOURCE_CODE_REUSE_AUDIT.md` | Complete | Per reused project: source, licence, what was reused and what was not | `tests/ci/check-required-docs.mjs` (presence, substance, heading and relative-link checks over the doc set) |
+| `docs/DEPENDENCY_AUDIT.md` | Complete | Runtime vs development dependencies, advisories, and the licensing position | `tests/ci/check-required-docs.mjs` (presence, substance, heading and relative-link checks over the doc set) |
+| `docs/security/SECURITY.md` | Complete | Threat model and mandatory browser prohibitions (loopback-only bridge, no CAPTCHA bypass, no anti-bot evasion) for the bridge, the userscript and the live view | `tests/ci/check-required-docs.mjs`, `tests/ci/check-delivery-docs.mjs` |
+| `docs/security/REVIEW.md` | Complete | Dated security review scope, findings, and the release decision | `tests/ci/check-required-docs.mjs` |
+| `docs/PROGRESS_REPORT.md` | Complete | Evidence-only progress report: every number recomputable from the status tables, every delivered path present on disk, no secret material | `tests/ci/check-progress-report.mjs` |
+| `docs/SPEC_CONFORMANCE.md` | Complete | Per-§ conformance verdict with the evidence that supports it | `tests/test_spec_conformance.py` |
+| `docs/DELIVERY.md` | Complete | What is delivered today versus `[pending]`, with the deployment plan and operational requirements | `tests/ci/check-delivery-docs.mjs` |
+| OpenAPI artifact generated from FastAPI | Not started | A committed `openapi.json` (or equivalent) exported from the FastAPI app, kept in step with the routes | — |
 
-| Feature | Status (Complete / Partial / Not started / Blocked) | Implementation path | Tests | Notes |
-|---|---|---|---|---|
+### 11.1 RTL/LTR and accessibility evidence (screenshots)
 
-- `docs/DEVELOPMENT_LOG.md`, per session: environment, work done, decisions, reused code, new dependencies, tests run with results, known issues, next step.
-- `docs/TECHNICAL_DECISIONS.md`, `docs/SOURCE_CODE_REUSE_AUDIT.md`, `docs/DEPENDENCY_AUDIT.md`, `docs/SYSTEM_DESIGN.md`.
-- `docs/PROTOCOL.md`: bridge ↔ userscript and backend ↔ bridge protocol, with message schemas, states, commands and close codes.
-- `docs/ADAPTERS.md`: how to write and test a provider adapter YAML.
-- `docs/INSTALL.md`, `docs/DEVELOPMENT.md`, `docs/DEPLOYMENT.md`, `docs/security/SECURITY.md` (threat model for the bridge, the userscript and the live view), OpenAPI generated from FastAPI.
-- `docs/UI_GUIDE.md`: tokens, RTL rules, component patterns, screenshots of each screen in Arabic and English.
+`docs/UI_GUIDE.md` must show **screenshots of each screen in Arabic (RTL) and
+English (LTR)**. They are committed under `docs/screenshots/a11y/` in
+locale/direction directories (`ar-rtl/`, `en-ltr/`, `fa-rtl/`) and are proven
+continuously, not once:
+
+| Property | Where it is enforced |
+|---|---|
+| The baseline set is exactly every main page in `ar` + `en`, plus the declared `fa` pages | `tests/a11y/support/snapshots.ts` is the single declaration; `tests/ci/check-a11y-snapshots.mjs` and `tests/test_i18n_accessibility.py` both read it |
+| Every committed PNG exists, is a real PNG, and is 1280×800 | `tests/ci/check-a11y-snapshots.mjs` (no browser needed — runs in the always-on `validate` job) |
+| No orphan or mis-placed screenshot file | `tests/ci/check-a11y-snapshots.mjs` |
+| The gate actually fails on drift (missing / orphan / corrupt / uncovered page) | `frontend/src/__tests__/a11y-snapshot-gate.test.ts` runs the real checker against mutated copies of the tree |
+| A fresh render is captured and re-verified in a real browser, and axe re-run, on every push and PR | CI job `a11y` (`npm run test:a11y`, Chromium, captures uploaded as the `a11y-rtl-screenshots` artifact) |
+| Accepting a deliberate layout change is explicit and reviewable | `npm run screenshots` (`UPDATE_SCREENSHOTS=1`), never an implicit overwrite during CI |
 
 ---
 

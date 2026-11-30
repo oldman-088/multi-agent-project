@@ -236,17 +236,32 @@ def _main_page_slugs() -> list[str]:
 
 
 def _declared_screenshot_targets() -> set[tuple[str, str]]:
-    """Return the ``(locale, page-slug)`` pairs the Playwright suite declares."""
-    spec = _read(A11Y_TESTS / "screenshots.a11y.spec.ts")
+    """Return the ``(locale, page-slug)`` pairs the Playwright suite captures.
+
+    The baseline set lives in one place — ``tests/a11y/support/snapshots.ts`` —
+    and is read here the same way the dependency-free CI checker
+    (``tests/ci/check-a11y-snapshots.mjs``) reads it: the ``MAIN_PAGES.map(...)``
+    spreads (every page in that locale) plus the explicit ``baselineFor(...)``
+    entries. That keeps the Python gate, the Node gate and the browser suite on
+    a single declaration of which screenshots must be committed.
+    """
+    snapshots = _read(A11Y_TESTS / "support" / "snapshots.ts")
     slugs = _main_page_slugs()
 
     targets: set[tuple[str, str]] = set()
-    for locale in re.findall(r"locale:\s*'([a-z]{2})'\s+as\s+const", spec):
+    mapped = re.search(r"export const SCREENSHOT_BASELINES[\s\S]*?\n\];", snapshots)
+    assert mapped, "tests/a11y/support/snapshots.ts must declare SCREENSHOT_BASELINES"
+    block = mapped.group(0)
+
+    for locale in re.findall(
+        r"\.\.\.MAIN_PAGES\.map\(\(destination\)\s*=>\s*baselineFor\('([a-z]{2})'",
+        block,
+    ):
         targets |= {(locale, slug) for slug in slugs}
+
     explicit = re.findall(
-        r"locale:\s*'([a-z]{2})',\s*destination:\s*"
-        r"MAIN_PAGES\.find\(\(p\) => p\.slug === '([^']+)'\)!",
-        spec,
+        r"baselineFor\('([a-z]{2})',\s*MAIN_PAGES\.find\(\(page\) => page\.slug === '([^']+)'\)!",
+        block,
     )
     targets |= {(locale, slug) for locale, slug in explicit}
     return targets
@@ -740,6 +755,77 @@ class TestAccessibilityRequirements:
         harness_source = _read(harness)
         for rule in ("image-alt", "button-name", "color-contrast", "html-has-lang"):
             assert rule in harness_source, f"the harness must prove that axe still reports {rule!r}"
+
+    def test_the_axe_and_screenshot_gate_is_scheduled_in_ci(self) -> None:
+        """SPEC §9: the E2E gate includes RTL screenshots and axe checks.
+
+        A suite that exists but is not scheduled proves nothing (AGENTS.md §2,
+        evidence-only reporting), so the workflow itself is asserted: the axe /
+        RTL screenshot suite must be its own merge-blocking CI job, the
+        dependency-free baseline inventory check must run in the always-on
+        `validate` job, and the fresh captures must be uploaded as an artifact so
+        a failure can be diagnosed without a local browser.
+        """
+        workflow = _read(CI_WORKFLOW)
+
+        assert re.search(r"^ {2}a11y:\s*$", workflow, re.MULTILINE), (
+            "ci.yml must declare a dedicated `a11y` job for the axe and RTL/LTR "
+            "screenshot gate (a regression must turn a job named after it red)"
+        )
+        assert "npm run test:a11y" in workflow, "the a11y CI job must run the axe/RTL suite"
+        assert "node tests/ci/check-a11y-snapshots.mjs" in workflow, (
+            "CI must run the dependency-free RTL/LTR baseline inventory check"
+        )
+        assert re.search(r"playwright install[^\n]*chromium", workflow), (
+            "the a11y CI job must install the Chromium the axe run needs"
+        )
+        assert "a11y-rtl-screenshots" in workflow, (
+            "the a11y CI job must upload its captures so a failure is diagnosable"
+        )
+
+        # The inventory check is cheap and needs no browser, so it must also run
+        # in the always-on `validate` job: a pull request that adds a page and
+        # forgets its baselines fails even when the browser job never runs.
+        validate_job = workflow.index("\n  validate:\n")
+        typecheck_job = workflow.index("\n  typecheck:\n")
+        inventory_step = workflow.index("node tests/ci/check-a11y-snapshots.mjs")
+        assert validate_job < inventory_step < typecheck_job, (
+            "the RTL/LTR baseline inventory check must run inside the always-on "
+            "`validate` job (before `typecheck`)"
+        )
+
+        # The a11y job must stay backend-independent: its fixtures are mocked, so
+        # a red run is an accessibility/RTL defect and never a missing service.
+        a11y_job = workflow[workflow.index("\n  a11y:\n") :]
+        a11y_job = a11y_job.split("\n  containers:")[0]
+        assert not re.search(r"^ {4}services:", a11y_job, re.MULTILINE), (
+            "the a11y job must not depend on backend services"
+        )
+        assert re.search(r"^ {8}if: .*hashFiles\('tests/a11y/\*\*'\)", a11y_job, re.MULTILINE), (
+            "the a11y job must keep its presence guards at the step level"
+        )
+
+    def test_the_a11y_ci_job_has_a_dependency_free_negative_control(self) -> None:
+        """The baseline gate must be proven to fail, not assumed to.
+
+        `tests/ci/check-a11y-snapshots.mjs` is only worth its place in CI if a
+        missing / orphaned / corrupt baseline actually turns it red. That
+        behaviour is exercised by
+        `frontend/src/__tests__/a11y-snapshot-gate.test.ts`; assert the suite is
+        there so the negative control cannot be deleted while the gate stays.
+        """
+        gate_test = FRONTEND_SRC / "__tests__" / "a11y-snapshot-gate.test.ts"
+        assert gate_test.exists(), (
+            "the RTL/LTR baseline gate needs a behavioural test proving it fails on drift"
+        )
+        source = _read(gate_test)
+        assert "check-a11y-snapshots.mjs" in source, (
+            "the negative-control test must execute the real CI checker"
+        )
+        for scenario in ("orphan", "missing", "PNG"):
+            assert scenario.lower() in source.lower(), (
+                f"the negative-control test must cover the {scenario} drift scenario"
+            )
 
     def test_rtl_and_ltr_screenshots_are_committed_for_every_main_page(self) -> None:
         """SPEC §8.2: *"Playwright takes RTL and LTR screenshots of every main page"*."""
