@@ -146,6 +146,50 @@ section('E2E gate', () => {
   );
 });
 
+section('Accessibility + RTL/LTR gate', () => {
+  // The axe and RTL/LTR screenshot gate must be its own scheduled CI job, not a
+  // line buried in the E2E script: an accessibility regression has to turn a job
+  // named after it red, and the static baseline inventory must run even when the
+  // browser job is skipped (no frontend browser available).
+  check('has a dedicated a11y job', /^ {2}a11y:\s*$/m.test(content));
+  check('runs the a11y suite (npm run test:a11y)', has(content, 'npm run test:a11y'));
+  check(
+    'runs the dependency-free RTL/LTR baseline inventory check',
+    has(content, 'node tests/ci/check-a11y-snapshots.mjs')
+  );
+  check(
+    'installs Chromium for the axe and screenshot suite',
+    /playwright install[^\n]*chromium/.test(content)
+  );
+  check(
+    'uploads the fresh RTL/LTR captures and the accessibility report',
+    has(content, 'actions/upload-artifact@v4') && has(content, 'a11y-rtl-screenshots')
+  );
+
+  // The inventory check also runs in the always-on `validate` job, so a docs-only
+  // or backend-only pull request still verifies the committed baselines.
+  const validateJob = content.indexOf('\n  validate:\n');
+  const typecheckJob = content.indexOf('\n  typecheck:\n');
+  const inventoryStep = content.indexOf('node tests/ci/check-a11y-snapshots.mjs');
+  check(
+    'the baseline inventory check lives in the always-run validate job too',
+    inventoryStep > validateJob && inventoryStep < typecheckJob,
+    `validate@${validateJob} inventory@${inventoryStep} typecheck@${typecheckJob}`
+  );
+
+  // The a11y job must not depend on the backend: its fixtures are mocked in the
+  // suite, so a red result is an accessibility/RTL defect and never a missing
+  // service. Guard against a future edit reintroducing a backend service block.
+  const a11yStart = content.indexOf('\n  a11y:\n');
+  const containersStart = content.indexOf('\n  containers:\n');
+  const a11yBody = content.slice(a11yStart, containersStart === -1 ? content.length : containersStart);
+  check('the a11y job runs in isolation from the backend (no services block)',
+    a11yStart !== -1 && !/^\s{4}services:/m.test(a11yBody));
+  check('the a11y job keeps hashFiles guards at the step level',
+    /^\s{8}if: \$\{\{ hashFiles\('tests\/a11y\/\*\*'\)/m.test(a11yBody) &&
+      !/^\s{4}if:/m.test(a11yBody));
+});
+
 section('Safety', () => {
   // The workflow must never carry a real credential. CI-only throwaway values
   // for the two secrets the backend needs are allowed; flag obvious real keys.
