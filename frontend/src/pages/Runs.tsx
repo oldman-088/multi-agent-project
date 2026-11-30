@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient, ApiError, type Run, type RunEvent } from '../api/client';
+import { apiClient, type Run, type RunEvent } from '../api/client';
+import { useApiErrorCopy } from '../api/error-copy';
 import { useUiPreferences } from '../i18n/context';
 
 export function RunsPage() {
   const { t } = useUiPreferences();
+  const errorCopy = useApiErrorCopy();
   const [runs, setRuns] = useState<Run[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   /** Run whose event timeline is open; drives the unique id of the timeline list. */
@@ -19,9 +21,9 @@ export function RunsPage() {
       const data = await apiClient.listRuns();
       setRuns(data);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load runs');
+      setError(errorCopy(err, 'errorLoadRuns'));
     }
-  }, []);
+  }, [errorCopy]);
 
   useEffect(() => {
     void loadRuns();
@@ -33,9 +35,9 @@ export function RunsPage() {
       const items = await apiClient.getRunEvents(runId);
       setEvents(items);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load events');
+      setError(errorCopy(err, 'errorLoadEvents'));
     }
-  }, []);
+  }, [errorCopy]);
 
   const handleResume = useCallback(async (runId: string) => {
     try {
@@ -45,9 +47,9 @@ export function RunsPage() {
       const items = await apiClient.getRunEvents(runId);
       setEvents(items);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to resume run');
+      setError(errorCopy(err, 'errorResumeRun'));
     }
-  }, []);
+  }, [errorCopy]);
 
   return (
     <section data-testid="runs-page" className="page">

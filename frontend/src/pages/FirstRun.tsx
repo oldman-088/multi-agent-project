@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiClient, ApiError, type AuthUser } from '../api/client';
+import { apiClient, type AuthUser } from '../api/client';
+import { useApiErrorCopy } from '../api/error-copy';
 import { useUiPreferences } from '../i18n/context';
 
 interface FirstRunProps {
@@ -10,6 +11,7 @@ interface FirstRunProps {
 
 export function FirstRunPage({ mode, onAuthenticated }: FirstRunProps) {
   const { t } = useUiPreferences();
+  const errorCopy = useApiErrorCopy();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -42,12 +44,12 @@ export function FirstRunPage({ mode, onAuthenticated }: FirstRunProps) {
         onAuthenticated(res.user);
         navigate('/command-center');
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Authentication failed');
+        setError(errorCopy(err, 'errorAuthentication'));
       } finally {
         setSubmitting(false);
       }
     },
-    [email, password, confirmPassword, mode, submitting, onAuthenticated, navigate, t],
+    [email, password, confirmPassword, mode, submitting, onAuthenticated, navigate, errorCopy, t],
   );
 
   return (

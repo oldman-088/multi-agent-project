@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   apiClient,
-  ApiError,
   type Agent,
   type AgentRuntime,
 } from '../api/client';
+import { useApiErrorCopy } from '../api/error-copy';
 import { useUiPreferences } from '../i18n/context';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -16,6 +16,7 @@ const RUNTIMES: AgentRuntime[] = ['native', 'langgraph', 'software_team'];
  */
 export function AgentsPage() {
   const { t } = useUiPreferences();
+  const errorCopy = useApiErrorCopy();
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [status, setStatus] = useState<Status>('loading');
@@ -35,12 +36,10 @@ export function AgentsPage() {
       setAgents(data);
       setStatus('ready');
     } catch (error) {
-      setLoadError(
-        error instanceof ApiError ? error.message : 'Failed to load agents',
-      );
+      setLoadError(errorCopy(error, 'errorLoadAgents'));
       setStatus('error');
     }
-  }, []);
+  }, [errorCopy]);
 
   useEffect(() => {
     void load();
@@ -64,14 +63,12 @@ export function AgentsPage() {
         setGoal('');
         setRuntime('native');
       } catch (error) {
-        setFormError(
-          error instanceof ApiError ? error.message : 'Failed to create agent',
-        );
+        setFormError(errorCopy(error, 'errorCreateAgent'));
       } finally {
         setCreating(false);
       }
     },
-    [name, goal, runtime, creating],
+    [name, goal, runtime, creating, errorCopy],
   );
 
   const handleDelete = useCallback(async (id: string) => {
@@ -80,11 +77,9 @@ export function AgentsPage() {
       await apiClient.deleteAgent(id);
       setAgents((prev) => prev.filter((agent) => agent.id !== id));
     } catch (error) {
-      setFormError(
-        error instanceof ApiError ? error.message : 'Failed to delete agent',
-      );
+      setFormError(errorCopy(error, 'errorDeleteAgent'));
     }
-  }, []);
+  }, [errorCopy]);
 
   return (
     <section data-testid="agents-page" className="page">
@@ -147,13 +142,17 @@ export function AgentsPage() {
         )}
       </form>
 
-      {status === 'loading' && <p data-testid="agents-loading">Loading agents…</p>}
+      {status === 'loading' && (
+        <p data-testid="agents-loading" role="status" aria-live="polite">
+          {t('loadingAgents')}
+        </p>
+      )}
 
       {status === 'error' && (
         <div data-testid="agents-load-error" role="alert">
           <p>{loadError}</p>
           <button type="button" data-testid="agents-retry" onClick={() => void load()}>
-            Retry
+            {t('retryButton')}
           </button>
         </div>
       )}
@@ -161,7 +160,7 @@ export function AgentsPage() {
       {status === 'ready' && (
         <>
           {agents.length === 0 ? (
-            <p data-testid="agents-empty">No agents yet. Create your first one.</p>
+            <p data-testid="agents-empty">{t('emptyAgents')}</p>
           ) : (
             <ul data-testid="agents-list" className="agents-list">
               {agents.map((agent) => (
@@ -176,13 +175,17 @@ export function AgentsPage() {
                   <span data-testid="agent-row-runtime" className="ltr-island" dir="ltr">
                     {agent.runtime}
                   </span>
+                  {/* The accessible name carries the agent it removes: a list of
+                      identically named "Delete" buttons is announced without
+                      context (WCAG 2.4.6), and the pattern must hold in RTL too. */}
                   <button
                     type="button"
                     className="btn-danger"
                     data-testid="delete-agent-button"
+                    aria-label={`${t('deleteAgentButton')}: ${agent.name}`}
                     onClick={() => void handleDelete(agent.id)}
                   >
-                    Delete
+                    {t('deleteAgentButton')}
                   </button>
                 </li>
               ))}

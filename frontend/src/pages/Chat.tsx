@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   apiClient,
-  ApiError,
   type Approval,
   type Message,
 } from '../api/client';
+import { useApiErrorCopy } from '../api/error-copy';
 import { useUiPreferences } from '../i18n/context';
 
 interface ChatPageProps {
@@ -20,6 +20,7 @@ type Status = 'loading' | 'ready' | 'error';
  */
 export function ChatPage({ conversationId }: ChatPageProps) {
   const { t } = useUiPreferences();
+  const errorCopy = useApiErrorCopy();
   const [messages, setMessages] = useState<Message[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<Approval[]>([]);
   const [status, setStatus] = useState<Status>('loading');
@@ -53,10 +54,10 @@ export function ChatPage({ conversationId }: ChatPageProps) {
       await refreshApprovalsIfSupported();
     } catch (error) {
       if (current !== requestId.current) return;
-      setLoadError(error instanceof ApiError ? error.message : 'Failed to load messages');
+      setLoadError(errorCopy(error, 'errorLoadMessages'));
       setStatus('error');
     }
-  }, [conversationId, refreshApprovalsIfSupported]);
+  }, [conversationId, refreshApprovalsIfSupported, errorCopy]);
 
   useEffect(() => {
     requestId.current += 1;
@@ -101,14 +102,12 @@ export function ChatPage({ conversationId }: ChatPageProps) {
       } catch (error) {
         setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
         setStreamingVisible(false);
-        setSendError(
-          error instanceof ApiError ? error.message : 'Failed to send message',
-        );
+        setSendError(errorCopy(error, 'errorSendMessage'));
       } finally {
         setSending(false);
       }
     },
-    [draft, sending, conversationId, refreshApprovalsIfSupported],
+    [draft, sending, conversationId, refreshApprovalsIfSupported, errorCopy],
   );
 
   const handleApproveTool = useCallback(
@@ -120,27 +119,29 @@ export function ChatPage({ conversationId }: ChatPageProps) {
         setMessages(fresh);
         await refreshApprovalsIfSupported();
       } catch (error) {
-        setSendError(
-          error instanceof ApiError ? error.message : 'Failed to approve tool call',
-        );
+        setSendError(errorCopy(error, 'errorApproveTool'));
       }
     },
-    [conversationId, refreshApprovalsIfSupported],
+    [conversationId, refreshApprovalsIfSupported, errorCopy],
   );
 
   return (
     <section data-testid="chat-page" className="page">
       <h1 data-testid="chat-heading">{t('chatHeading')}</h1>
 
+      {/* WCAG 4.1.3: a loading message appears without the user asking, so it is
+          a live region — announced politely, never interrupting. */}
       {status === 'loading' && (
-        <p data-testid="chat-loading">Loading conversation…</p>
+        <p data-testid="chat-loading" role="status" aria-live="polite">
+          {t('loadingConversation')}
+        </p>
       )}
 
       {status === 'error' && (
         <div data-testid="chat-error" role="alert">
           <p>{loadError}</p>
           <button type="button" data-testid="chat-retry" onClick={() => void load()}>
-            Retry
+            {t('retryButton')}
           </button>
         </div>
       )}
@@ -181,12 +182,12 @@ export function ChatPage({ conversationId }: ChatPageProps) {
           ))}
 
           {messages.length === 0 && (
-            <p data-testid="chat-empty">No messages yet. Start the conversation.</p>
+            <p data-testid="chat-empty">{t('emptyChat')}</p>
           )}
 
           <form onSubmit={handleSend} data-testid="chat-form" className="row-item">
             <label className="sr-only" htmlFor="chat-message-input">
-              Message
+              {t('chatInputLabel')}
             </label>
             <input
               id="chat-message-input"
@@ -194,7 +195,7 @@ export function ChatPage({ conversationId }: ChatPageProps) {
               value={draft}
               disabled={sending}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Type a message"
+              placeholder={t('chatInputPlaceholder')}
             />
             <button type="submit" data-testid="send-button" disabled={sending}>
               {sending ? t('sendingButton') : t('sendButton')}
@@ -202,7 +203,7 @@ export function ChatPage({ conversationId }: ChatPageProps) {
           </form>
 
           {(sending || streamingVisible) && (
-            <p data-testid="streaming-indicator" aria-live="polite">
+            <p data-testid="streaming-indicator" role="status" aria-live="polite">
               {t('generatingIndicator')}
             </p>
           )}

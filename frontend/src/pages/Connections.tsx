@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient, ApiError, type BrowserDevice } from '../api/client';
+import { apiClient, type BrowserDevice } from '../api/client';
+import { useApiErrorCopy } from '../api/error-copy';
 import { useUiPreferences } from '../i18n/context';
 
 export function ConnectionsPage() {
   const { t } = useUiPreferences();
+  const errorCopy = useApiErrorCopy();
   const [devices, setDevices] = useState<BrowserDevice[]>([]);
   const [pairingCode, setPairingCode] = useState<string>('');
   const [codeInput, setCodeInput] = useState<string>('');
@@ -16,9 +18,9 @@ export function ConnectionsPage() {
       const list = await apiClient.listBrowserDevices();
       setDevices(list);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load devices');
+      setError(errorCopy(err, 'errorLoadDevices'));
     }
-  }, []);
+  }, [errorCopy]);
 
   useEffect(() => {
     void loadDevices();
@@ -31,11 +33,11 @@ export function ConnectionsPage() {
       const res = await apiClient.startBrowserPairing();
       setPairingCode(res.code);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to start pairing');
+      setError(errorCopy(err, 'errorStartPairing'));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [errorCopy]);
 
   const handleCompletePairing = useCallback(
     async (event: React.FormEvent) => {
@@ -52,12 +54,12 @@ export function ConnectionsPage() {
         setCodeInput('');
         setPairingCode('');
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Failed to pair device');
+        setError(errorCopy(err, 'errorPairDevice'));
       } finally {
         setBusy(false);
       }
     },
-    [codeInput, busy],
+    [codeInput, busy, errorCopy],
   );
 
   const handleRevoke = useCallback(async (id: string) => {
@@ -65,9 +67,9 @@ export function ConnectionsPage() {
       const updated = await apiClient.revokeBrowserDevice(id);
       setDevices((prev) => prev.map((d) => (d.id === id ? updated : d)));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to revoke device');
+      setError(errorCopy(err, 'errorRevokeDevice'));
     }
-  }, []);
+  }, [errorCopy]);
 
   return (
     <section data-testid="connections-page" className="page">
@@ -86,8 +88,9 @@ export function ConnectionsPage() {
         </div>
 
         {pairingCode && (
-          <p data-testid="pairing-code-display" className="ltr-island" dir="ltr">
-            {pairingCode}
+          <p data-testid="pairing-code-display">
+            <span>{t('pairingCodeLabel')}</span>{' '}
+            <span className="ltr-island" dir="ltr">{pairingCode}</span>
           </p>
         )}
 
@@ -122,14 +125,25 @@ export function ConnectionsPage() {
           devices.map((dev) => (
             <div key={dev.id} data-testid="device-row" className="row-item">
               <span>{dev.name}</span>
-              <span className="ltr-island" dir="ltr">
-                {dev.state === 'READY' ? t('deviceConnected') : dev.state}
+              {/* The translated label stays in the document direction and only
+                  the raw protocol token is an LTR island, so `(READY)` cannot be
+                  bidi-mirrored inside Arabic or Persian text (SPEC §8.2). */}
+              <span data-testid="device-state">
+                {dev.state === 'READY' ? (
+                  <>
+                    {t('deviceConnected')}{' '}
+                    <span className="ltr-island" dir="ltr">({dev.state})</span>
+                  </>
+                ) : (
+                  <span className="ltr-island" dir="ltr">{dev.state}</span>
+                )}
               </span>
               {!dev.revoked && (
                 <button
                   type="button"
                   className="btn-secondary"
                   data-testid="revoke-device-button"
+                  aria-label={`${t('revokeDevice')}: ${dev.name}`}
                   onClick={() => void handleRevoke(dev.id)}
                 >
                   {t('revokeDevice')}
