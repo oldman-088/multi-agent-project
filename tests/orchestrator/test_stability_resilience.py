@@ -33,7 +33,10 @@ Every mission is awaited through :func:`run`, which bounds the whole run with
 ``asyncio.wait_for`` so a lost wake-up or deadlock fails the test instead of
 hanging it. These tests run inside the QA merge gate
 (``backend.app.orchestrator.qa`` scope ``orchestrator`` → ``pytest
-tests/orchestrator``).
+tests/orchestrator``), and :class:`TestQaMergeGateWiring` pins that wiring as
+a regression test: if the gate's pytest scope or this file's location ever
+drift apart, CI goes red instead of silently excluding the suite from the
+merge decision.
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ from typing import Any
 import pytest
 
 import orchestrator.engine as engine_module
+from backend.app.orchestrator.qa import default_checks
 from orchestrator.engine import (
     BackendApiError,
     BackendTaskExecutor,
@@ -1133,3 +1137,34 @@ class TestLedgerState:
         assert json.loads(json.dumps(register_document)) == register_document
         parse_manifest(register_document)
         assert integration.status == "completed"
+
+
+# ---------------------------------------------------------------------------
+# 5. QA merge gate wiring
+# ---------------------------------------------------------------------------
+
+
+class TestQaMergeGateWiring:
+    """The stability suite stays inside the QA merge gate's targets.
+
+    Acceptance requires these tests to pass *within* the gate
+    (``backend.app.orchestrator.qa``, scope ``orchestrator``): that gate lints
+    and runs ``tests/orchestrator``. If the gate's pytest scope or this file's
+    location ever drift apart, this test fails CI instead of letting the suite
+    silently fall out of the merge decision.
+    """
+
+    def test_the_stability_suite_is_inside_the_gate_targets(self) -> None:
+        gate = {check.name: check.argv for check in default_checks("orchestrator")}
+        suite = REPO_ROOT / "tests" / "orchestrator" / "test_stability_resilience.py"
+        assert suite.is_file()
+
+        pytest_argv = gate["tests"]
+        assert pytest_argv[1:3] == ("-m", "pytest")
+        assert any(suite.is_relative_to(REPO_ROOT / target) for target in pytest_argv[3:-1]), (
+            f"{suite} must stay inside the gate's pytest targets {pytest_argv[3:-1]}"
+        )
+
+        # The lint and format halves of the gate cover the suite's directory too.
+        for name in ("ruff", "format"):
+            assert "tests/orchestrator" in gate[name]
