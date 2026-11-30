@@ -38,6 +38,13 @@ The PostgreSQL URL comes from ``NEXUS_TEST_POSTGRES_URL`` (the same variable
 for a PostgreSQL verification. The backup/restore tests additionally need the
 ``pg_dump`` / ``pg_restore`` binaries on ``PATH`` (or inside a ``pgserver``
 install); without them they skip with a recorded reason instead of failing.
+The tools must share the server's major version — as they automatically do in
+the documented production path, which runs them inside the ``db`` container
+(``docker compose exec db pg_dump …``, docs/RUNBOOK.md §7.4). A newer client
+(e.g. ``pg_dump`` 17+ against a PostgreSQL 16 server) writes prologue settings
+such as ``SET transaction_timeout = 0;`` that the older server rejects and the
+restore dies before touching data; a version mismatch therefore fails loudly
+with install instructions rather than being skipped or misread as data loss.
 The TLS tests need no PostgreSQL server and always execute.
 
 Isolation and safety
@@ -53,6 +60,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -145,6 +153,70 @@ def _pg_tools() -> tuple[str, str]:
             pass
     if pg_dump is None or pg_restore is None:
         pytest.skip(SKIP_REASON_NO_PG_TOOLS)
+    return pg_dump, pg_restore
+
+
+_VERSION_TEXT_RE: Final = re.compile(r"\)\s*(\d+)")
+
+
+def _major_from_version_text(text: str) -> int:
+    """Parse ``pg_dump (PostgreSQL) 16.2`` / ``pg_restore (PostgreSQL) 18.1 (…)``."""
+    match = _VERSION_TEXT_RE.search(text)
+    if match is None:
+        fallback = re.search(r"(\d+)", text)
+        assert fallback is not None, f"no version number in tool version output: {text!r}"
+        return int(fallback.group(1))
+    return int(match.group(1))
+
+
+def _tool_major(tool_path: str) -> int:
+    """Major version of a ``pg_dump``/``pg_restore`` binary (``--version``)."""
+    result = subprocess.run([tool_path, "--version"], capture_output=True, text=True, check=True)
+    return _major_from_version_text(result.stdout)
+
+
+def _server_major(database_url: str) -> int:
+    """Major version of the PostgreSQL server at ``database_url`` (``SHOW server_version``)."""
+
+    async def _run() -> int:
+        engine = _make_engine(database_url)
+        try:
+            async with engine.connect() as connection:
+                result = await connection.execute(sa.text("SHOW server_version"))
+                version = str(result.scalar_one())
+        finally:
+            await engine.dispose()
+        return int(version.split(".", 1)[0])
+
+    return asyncio.run(_run())
+
+
+def _pg_tools_for_server(server_url: str) -> tuple[str, str]:
+    """``pg_dump``/``pg_restore`` whose major matches the server, or a loud failure.
+
+    The documented production path (docs/RUNBOOK.md §7.4) runs the tools inside
+    the ``db`` container where client and server always share a major. A newer
+    client is a real failure mode: ``pg_dump`` 17+ writes prologue
+    ``SET transaction_timeout = 0;`` which a PostgreSQL 16 server rejects
+    (``ERROR: unrecognized configuration parameter "transaction_timeout"``),
+    so the restore dies before touching data. Skips are for missing tools only;
+    present-but-mismatched tools fail with install instructions.
+    """
+    pg_dump, pg_restore = _pg_tools()
+    server_major = _server_major(server_url)
+    for tool in (pg_dump, pg_restore):
+        major = _tool_major(tool)
+        if major != server_major:
+            pytest.fail(
+                f"{Path(tool).name} is major {major} but the {URL_ENV_VAR} server is "
+                f"major {server_major}; the backup/restore cycle needs matching majors "
+                "(the production path gets them by running the tools inside the db "
+                f"container). Install the server major's client tools (e.g. "
+                f"postgresql-client-{server_major}) and put them first on PATH. "
+                "A newer client fails the restore with "
+                "'ERROR: unrecognized configuration parameter \"transaction_timeout\"' "
+                "on a pre-17 server."
+            )
     return pg_dump, pg_restore
 
 
@@ -431,7 +503,7 @@ def test_backup_restore_round_trip_on_postgres(
     tmp_path: Path,
 ) -> None:
     """``pg_dump -Fc`` + ``pg_restore`` reproduces the data, not just the schema."""
-    pg_dump, pg_restore = _pg_tools()
+    pg_dump, pg_restore = _pg_tools_for_server(postgres_admin_url)
     _assert_alembic_ok(_run_alembic(["upgrade", "head"], scratch_url), ["upgrade", "head"])
     data = _insert_real_data(scratch_url)
     before = _row_counts(scratch_url)
@@ -462,7 +534,7 @@ def test_upgrade_head_on_restored_database_preserves_real_data(
     tmp_path: Path,
 ) -> None:
     """``alembic upgrade head`` on a restored, populated database keeps the rows."""
-    pg_dump, pg_restore = _pg_tools()
+    pg_dump, pg_restore = _pg_tools_for_server(postgres_admin_url)
     _assert_alembic_ok(_run_alembic(["upgrade", "head"], scratch_url), ["upgrade", "head"])
     data = _insert_real_data(scratch_url)
     before = _row_counts(scratch_url)
@@ -680,6 +752,19 @@ def test_the_skip_is_explicit_when_the_url_is_absent(
     assert "not set" in message
 
 
+def test_tool_version_parsing_pins_the_matching_majors_policy() -> None:
+    """The client/server major guard must parse tool versions correctly.
+
+    The guard exists because a newer client (pg_dump 17+) writes prologue
+    ``SET transaction_timeout = 0;`` that a pre-17 server rejects; a parsing
+    bug would silently defeat it.
+    """
+    assert _major_from_version_text("pg_dump (PostgreSQL) 16.2") == 16
+    assert _major_from_version_text("pg_restore (PostgreSQL) 18.1 (Ubuntu 18.1-1)") == 18
+    assert _major_from_version_text("pg_dump (PostgreSQL) 17.6 (Ubuntu 17.6-1.pgdg24.04+1)") == 17
+    assert _major_from_version_text("pg_restore (PostgreSQL) 9.6.24") == 9
+
+
 def test_this_module_is_part_of_the_project_quality_gate() -> None:
     """``scripts/check.sh`` must run this module so the gate proves the path."""
     check_script = CHECK_SCRIPT.read_text(encoding="utf-8")
@@ -700,3 +785,8 @@ def test_the_documented_results_match_this_check() -> None:
             f"{path.name} must document the pg_dump/pg_restore backup/restore cycle"
         )
         assert URL_ENV_VAR in document, f"{path.name} must document {URL_ENV_VAR}"
+        assert "transaction_timeout" in document, (
+            f"{path.name} must record the observed client/server major mismatch "
+            "failure (`SET transaction_timeout` rejected by a pre-17 server) so "
+            "operators know the tools run in-container for matching majors"
+        )

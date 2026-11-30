@@ -253,6 +253,24 @@ jobs:
           done
           echo "::warning title=PostgreSQL service unavailable::the parity tests will skip with a recorded reason in the pytest output; this is a service-container problem, NOT a schema parity failure"
           exit 1
+      - name: Use PostgreSQL 16 client tools (match the postgres:16 service major)
+        if: ${{ hashFiles('scripts/check.sh') != '' }}
+        run: |
+          set -euo pipefail
+          # The backup/restore cycle (docs/DEPLOYMENT.md §5.4, docs/RUNBOOK.md §7.4)
+          # must run with the same client major as the server: the documented
+          # production path runs pg_dump/pg_restore inside the db container, where
+          # client and server ship together. A newer pg_dump (the runner default can
+          # be 17+) writes prologue settings such as `SET transaction_timeout` that
+          # PostgreSQL 16 rejects, so the restore would fail for a client-version
+          # reason, not a data one (observed failure: `ERROR: unrecognized
+          # configuration parameter "transaction_timeout"`).
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client-16
+          fi
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version
       - name: Run the project check script
         if: ${{ hashFiles('scripts/check.sh') != '' }}
         env:
