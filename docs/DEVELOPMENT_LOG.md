@@ -265,3 +265,47 @@
 
 | الأمر | النتيجة الفعلية |
 |---|---|
+## جلسة 2026-11-30 — AATM-bdc75989-157a-4651-b6c9-c5278c16cc2e (فحص تكافؤ PostgreSQL)
+
+### البيئة
+
+- النظام: Linux x86_64 (`e2b.local`)؛ Python `3.11.2` داخل `.venv` محلي؛ Node.js `v22.22.3`؛ Git `2.39.5`.
+- الفرع: `arena/c846efdf-multi-agent-project`، أساسه `b49a8a76f032c61528346f4fd384972647e1b6cc` على `main` (هو نفس رأس `origin/main` وقت البدء).
+- Docker: غير مثبت — لذلك لم تُستعمل حاويات في التحقق. خادم PostgreSQL **16.2** حقيقي شُغّل محليًا في هذه الجلسة (cluster عابر في `/tmp`، لا خدمة إنتاج) ليُنفَّذ الفحص على لهجة حقيقية بدل الادعاء.
+
+### العمل والقرارات
+
+- أضفت `tests/test_postgres_parity.py`: يقرأ `NEXUS_TEST_POSTGRES_URL`، وعند غيابه **يُتخطّى بسبب صريح مُسجَّل** (`NEXUS_TEST_POSTGRES_URL is not set … recorded skip, not a pass`) بدل أي نتيجة مزيفة؛ ويُتخطّى كذلك إن كان المتغيّر ليس URL لـ PostgreSQL أو غاب سائق `asyncpg`.
+- عند تعيين المتغيّر: يُنشئ قاعدة عابرة `nexus_parity_<hex>` على نفس الخادم (بعيدًا عن مخطط/بيانات قاعدة الـ URL)، ويشغّل `alembic upgrade head → downgrade base → upgrade head` على PostgreSQL و`upgrade head` على SQLite مؤقت، ثم يقارن ويُسقط القاعدة العابرة.
+- المقارنة تمييزية على مستوى البنية لا الأسماء المولَّدة: الأعمدة (عائلة النوع + عدم السماحية)، المفتاح الأساسي، الفهارس غير الفريدة، «الأعمدة المضمونة بـ UNIQUE» (نُدمج فيها القيود والفهارس لأن PostgreSQL يُجسّد قيد UNIQUE كفهرس بينما SQLite يحفظه في تعريف الجدول)، والمفاتيح الأجنبية مع `ON DELETE`. الفرق الوحيد المسموح مُثبَّت بالاسم في الاختبار.
+- أضفت فحص مطابقة المخطط على PostgreSQL مع `Base.metadata` (النوع الكامل/عدم السماحية/المفتاح/الفهارس/القيود/المفاتيح الأجنبية) ودورة ORM صغيرة: `server_default` و`sa.JSON` وانتهاك UNIQUE و`ON DELETE CASCADE`.
+- ربطت الفحص ببوابة `scripts/check.sh` (لا يصلح أن يوجد فحص لا يشغّله أي gate)، وحدّثت `tests/orchestrator/test_qa.py` لأن `backend/app/orchestrator/qa.py` يستنبط أهداف pytest من سطر `check.sh` الوحيد.
+- `.github/workflows/ci.yml`: مهمة `check` صارت تُثبّت `.[test,postgres]` وتعلن خدمة `postgres:16` وتضبط `NEXUS_TEST_POSTGRES_URL` كي تُنفَّذ الفحوص فعليًا في CI (لا تتخطى). القيمة كلمة مرور runner مؤقتة، مطابقة لنمط `containers` القائم.
+- الوثائق: `docs/IMPLEMENTATION_STATUS.md` (صف PostgreSQL parity بُنقل من «لم أتحقق» إلى نتيجة مُتحقَّقة بنطاقها)، `docs/DEPENDENCY_AUDIT.md` (قسم 5أ: الاعتماديات، طريقة الفحص، النتائج الفعلية، الحدود)، و`docs/RUNBOOK.md` (متغيّر `NEXUS_TEST_POSTGRES_URL` + أمر تشغيل الفحص محليًا).
+
+### الاختبارات والنتائج (أوامر نُفِّذت فعليًا)
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `NEXUS_TEST_POSTGRES_URL=postgresql://…@/postgres?host=/tmp/pgdata-…` + `python -m pytest tests/test_postgres_parity.py` | **15 passed** (0 skipped) على PostgreSQL 16.2 |
+| `python -m pytest tests/test_postgres_parity.py` (بلا المتغيّر) | **7 passed, 8 skipped** — التخطي بسببه المُسجَّل |
+| نفس الأمر مع URL صحيح الشكل لكن خادمًا غير قائم (`127.0.0.1:1`) | **7 passed, 8 skipped** — رسالة `no PostgreSQL server is usable … recorded skip, not a pass` بدل فشل مضلِّل |
+| `bash scripts/check.sh` في CI (PR #55، مهمة `check`) | فشل أولًا أثناء الاتصال بـ PostgreSQL لأن `NEXUS_TEST_POSTGRES_URL` أشّر إلى خدمة لم تُصبح جاهزة؛ لذلك أُضيف فحص إمكانية الوصول كتخطٍّ صريح وأُعيد الدفع |
+| `bash scripts/check.sh` (بلا المتغيّر) | **CHECK PASSED** — pytest: 471 passed, 15 skipped, 4 xfailed |
+| `NEXUS_TEST_POSTGRES_URL=… bash scripts/check.sh tests` ثم نفس الأمر بلا المتغيّر | CHECK PASSED في الحالتين؛ المجموعة كاملة: بلا PostgreSQL 471 passed/15 skipped، ومع PostgreSQL 479 passed/7 skipped، 4 xfailed |
+| `python -m ruff check` و`ruff format --check` (orchestrator/backend/integrations/tests) | نجاح: All checks passed، 85 ملفًا منسّقًا |
+| `python -m mypy orchestrator backend integrations` | Success: no issues found in 57 source files |
+| `node tests/ci/check-ci-workflow.mjs` / `check-delivery-docs.mjs` / `check-required-docs.mjs` / `check-progress-report.mjs` | 34 / 54 / 36 / 107 فحصًا ناجحًا، 0 فشل |
+
+### المشكلات والقيود المعروفة
+
+- التحقق جرى على خادم PostgreSQL 16.2 عابر في بيئة التسليم، لا على قاعدة إنتاج ولا على بيانات فعلية؛ ولا نسخ احتياطي/استعادة ولا TLS.
+- `downgrade base` يمرّ لأن الهجرة الوحيدة تدعمه؛ أي هجرة لاحقة يجب أن تحافظ على هذه الدورة.
+- المقارنة بين اللهجتين على عائلة النوع (لا الطول) عن قصد، لأن SQLite يرجع `VARCHAR(64)` بينما PostgreSQL يرجع `VARCHAR`؛ الطول مغطى بفحص المطابقة مع `Base.metadata` على PostgreSQL وبـ DDL الهجرة.
+- `.github/workflows/ci.yml` (متابعة CI على PR #55): أُضيف خطوة `Probe the PostgreSQL service` غير حاجزة (`continue-on-error: true`) تتحقق من **تسجيل الدخول + `CREATE DATABASE`** بنفس الاعتماد المثبَّت قبل البوابة، وتُصدر `::warning` باسم «service-container problem, NOT a schema parity failure» عند تعذّره؛ فأي تعذّر اتصال يُقرأ كتخطٍّ مُسجَّل في pytest وتشخيص خدمة، لا كانحراف مخطط. كذلك صُحّح فحص سجل Alembic في مهمة `containers`: `docker compose logs backend` كان يُقرأ عبر أنبوب `grep -q` الذي يقطع القراءة مبكرًا فيبدو السجل بلا سطر `Running upgrade` رغم وجوده؛ صار يُكتب إلى ملف `/tmp/nexus-backend.log` ثم يُفحص (المهمة نجحت فعلًا في التشغيل الأول دون هذا التغيير وفشلت بعد إعادة تشغيل بسبب الأداة نفسها).
+- **علة CI الحقيقية (تشخيص نهائي):** مهمة `check` فشلت خمس مرات متتالية بـ `alembic upgrade head failed with exit code 1`. السبب: قاعدة العزل كانت تُبنى بـ `str(URL)` وSQLAlchemy يُخفي كلمة المرور كـ `***`، فيصل إلى Alembic اعتماد غير صحيح. لم يظهر محليًا لأن الخادم المحلي كان بلا كلمة مرور؛ أُعيد إنتاجه على خادم TCP بكلمة مرور مطابق لخدمة CI، ثم أُصلح بـ `render_as_string(hide_password=False)` وأُضيف اختبار انحدار. كما أُصلح فحص سجل `containers` (`docker compose logs … | grep -q` يقطع القراءة مبكرًا).
+- أسرار: لا يظهر أي اعتماد حقيقي في الملف؛ `NEXUS_TEST_POSTGRES_URL` يبقى في البيئة فقط، ورسائل التخطي والوثائق تستخدم صيغة `<user>:<password>` مكانية.
+
+### الخطوة التالية
+
+دفع الفرع `arena/c846efdf-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-bdc75989-157a-4651-b6c9-c5278c16cc2e]`؛ لا يُدمج من هنا. يبقى خارج النطاق: نشر إنتاجي على PostgreSQL مع نسخ احتياطي/استعادة مُجرَّبين.

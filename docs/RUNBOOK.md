@@ -70,6 +70,7 @@
 | `NEXUS_ENCRYPTION_KEY` | قيمة مؤقَّتة صالحة للـ runner فقط | تشفير الأسرار في الحالة الراكدة | مطلوبة عند تسليم الخلفية `[pending]` |
 | `NEXUS_ALLOWED_ORIGINS` | `http://127.0.0.1:3000,http://localhost:3000` (مهمة `containers`) | قائمة Origins المسموح بها في مصافحة WebSocket والجسر | مطلوبة في الحاويات: تُمرَّر من `.env`، وتُضاف إليها أصول الوصول الفعلية |
 | `NEXUS_ENV` | `production` (مهمة `containers`) | وسم البيئة الذي يقرأه `get_settings()`؛ يُميِّز كومة النشر عن وضع التطوير | اختيارية (افتراضي `development`) |
+| `NEXUS_TEST_POSTGRES_URL` | `postgresql://nexus:<قيمة runner مؤقَّتة>@127.0.0.1:5432/postgres` (خدمة `postgres:16` في مهمة `check`) | فحص تكافؤ PostgreSQL: `tests/test_postgres_parity.py` ينفّذ عليه دورة `upgrade head → downgrade base → upgrade head` ويقارن المخطط بـ SQLite وبِـ ORM، ولا يلمس قاعدة البيانات المُشار إليها (يُنشئ قاعدة عابرة ويسقطها) | اختيارية: عند غيابها يُتخطّى الفحص بسبب مُسجَّل، ولا يُعدّ نجاحًا |
 
 > **قاعدة أسرار صارمة (`AGENTS.md` §4).** لا يُلتزم أي `.env` ولا أي مفتاح حقيقي. قيم CI مُخصَّصة للـ runner المؤقَّت ولا تصلح للإنتاج (المُصرَّح بذلك في تعليق الملف نفسه: «throwaway runner values, not real credentials»). ملف القالب `.env.example` **مُسلَّم** في جذر المستودع مع كومة الحاويات (§6): مفتاحان فارغان يُجبران `docker compose` على الرفض، و`.env` نفسه مُستثنى في `.gitignore` و`.dockerignore` معًا فلا يُلتزم ولا يدخل الصورة. لا تُضع فيه قيمة حقيقية ثم ترفعها: القالب وحده المتتبَّع.
 
@@ -88,6 +89,7 @@ npm ci
 
 # 2) بوابة الجودة Python (ruff + mypy + pytest) — انظر §3.1 عند وجود PEP 668
 python3 -m venv .venv
+# المجموعة الإضافية `postgres` تُثبّت asyncpg لفحص تكافؤ PostgreSQL (اختياري محليًا)
 .venv/bin/python -m pip install -e ".[test]"
 bash scripts/check.sh             # المطلوب: السطر الأخير "CHECK PASSED"
 
@@ -108,6 +110,12 @@ npm run dev                       # يستمع على 0.0.0.0:3000  (root = fron
 ```bash
 python3 -m venv .venv && .venv/bin/python -m pip install -e ".[test]"
 bash scripts/check.sh          # يكتشف .venv/bin/python تلقائيًا ويستخدمه
+
+# فحص تكافؤ PostgreSQL (اختياري): يتطلب خادمًا + حزمة asyncpg `.[postgres]`.
+# بدون NEXUS_TEST_POSTGRES_URL تُتخطّى فحوص PostgreSQL بسبب مُسجَّل، لا بنجاح مزيّف.
+.venv/bin/python -m pip install -e ".[postgres]"
+NEXUS_TEST_POSTGRES_URL="postgresql://user:password@127.0.0.1:5432/postgres" \
+  .venv/bin/python -m pytest tests/test_postgres_parity.py -q
 ```
 
 `scripts/check.sh` يلتقط `.venv/bin/python` تلقائيًا إن وُجد؛ ويمكن تجاوز المفسّر صراحةً بـ `PYTHON=<path> bash scripts/check.sh`.
