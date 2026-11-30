@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRuntime, USERSCRIPT_VERSION, STORAGE_KEYS } from '../src/main';
 import { Logger } from '../src/core/logger';
-import { FakeSocket, flush, memoryStorage, renderMockPage } from './fixtures';
+import { FakeSocket, flush, loadMockProvider, memoryStorage, renderMockPage } from './fixtures';
 import { readAdapterYaml } from './fixtures';
 
 const DEVICE = {
@@ -139,6 +139,36 @@ describe('a prompt round trip', () => {
       content: 'Hello from the mock provider',
       usage: null,
     });
+  });
+
+  it('streams text deltas to the bridge while the provider is still generating', async () => {
+    startRuntime();
+    const socket = await openSocket();
+    // The real mock provider streams the reply token by token, so the deltas are
+    // produced by the MutationObserver and not by a stub.
+    loadMockProvider();
+
+    socket.deliver({
+      protocol_version: '1.0',
+      type: 'SEND_MESSAGE',
+      request_id: 'req_delta',
+      idempotency_key: 'idem_delta',
+      prompt: 'stream this back',
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const deltas = socket.framesOfType('RESPONSE_DELTA');
+    expect(deltas.length).toBeGreaterThan(0);
+    expect(deltas[0].request_id).toBe('req_delta');
+    expect(String(deltas[0].delta).length).toBeGreaterThan(0);
+    // The character counter only grows, so the bridge can render the answer live.
+    const characters = deltas.map((frame) => frame.characters as number);
+    expect(characters.at(-1)!).toBeGreaterThan(characters[0]!);
+    // The answer is still streaming: no final response has been sent yet.
+    expect(socket.framesOfType('RESPONSE')).toHaveLength(0);
+
+    (window as unknown as { MockProvider?: { stopGeneration(): void } }).MockProvider?.stopGeneration();
   });
 
   it('ignores a redelivered frame with the same idempotency key', async () => {

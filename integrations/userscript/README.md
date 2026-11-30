@@ -11,6 +11,7 @@ src/
     bridge-client.ts      the only WebSocket: loopback-only, validated frames, close codes
     message-handler.ts    dispatches validated frames, serialises outbound frames
     request-manager.ts    submission, idempotency, typed errors, normalised responses
+    agent-commands.ts     agent-mode commands (keep working, create PR, stop, …)
     streaming-reader.ts   MutationObserver deltas + completion/timeout rules
     connection.ts         heartbeat + exponential backoff + fatal close handling
     heartbeat.ts          ACK liveness supervision
@@ -68,8 +69,8 @@ this slice is called production-ready; see `docs/IMPLEMENTATION_STATUS.md` and
 
 | Code | Where it is produced |
 |---|---|
-| `SELECTOR_NOT_FOUND` | `adapter.ts::assertSelectorsPresent`, `request-manager.ts::submitPrompt/clickSend` |
-| `SEND_FAILED` | `request-manager.ts` when writing the prompt or clicking send throws; adapter `failure_states` |
+| `SELECTOR_NOT_FOUND` | `adapter.ts::assertSelectorsPresent`, `request-manager.ts::submitPrompt/clickSend`, `agent-commands.ts::require` |
+| `SEND_FAILED` | `request-manager.ts` when writing the prompt or clicking send throws; adapter `failure_states`; `agent-commands.ts` when a control throws or an argument is unusable |
 | `GENERATION_TIMEOUT` | `streaming-reader.ts` hard ceiling |
 | `SESSION_EXPIRED` | adapter `failure_states` (`.session-expired-banner`, `.login-wall`) |
 | `RATE_LIMITED` | adapter `failure_states` |
@@ -78,3 +79,28 @@ this slice is called production-ready; see `docs/IMPLEMENTATION_STATUS.md` and
 | `UNCERTAIN_SUBMISSION` | page restored mid-request, or socket died mid-request |
 
 Submitting an uncertain request again is never automatic: the owner decides.
+
+## Agent-mode commands
+
+The bridge drives a provider tab through the nine agent-mode commands
+(`docs/PROTOCOL.md` §5 and §6.1.2). `src/core/agent-commands.ts` executes them
+through the adapter's declared selectors and the page's **visible** UI only:
+
+| Command | What the page is asked to do |
+|---|---|
+| `new_session` | Clear the last reply. |
+| `submit` | Write a prompt and send it (through the request manager, so idempotency and the normal `RESPONSE` path apply). |
+| `keep_working` | Click the provider's "keep working" control. |
+| `stop` | Click the provider's stop control and cancel the in-flight request once. |
+| `read_last_reply` | Read the reply container. |
+| `selector_test` | Report, per adapter selector, whether it is still present and visible. |
+| `select_repo` | Choose the repository in the page's own select control. |
+| `create_pr` | Click the provider's "create PR" control and return the published URL. |
+| `close_feedback` | Stop waiting for output and report the page state. |
+
+The read-only commands (`read_last_reply`, `selector_test`) and `stop` stay
+available while the page waits for a human — the same split the bridge applies in
+`integrations/browser_bridge/protocol.py`. Every other command is refused with
+`USER_ACTION_REQUIRED` and a `VERIFICATION_REQUIRED` frame while a verification,
+login, or terms wall is on screen: the script never interacts with one.
+

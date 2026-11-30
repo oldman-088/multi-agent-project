@@ -22,6 +22,7 @@ import { loadAdapterFromYaml } from './core/adapter';
 import type { ProviderAdapter } from './core/adapter';
 import { BridgeClient } from './core/bridge-client';
 import type { SocketFactory } from './core/bridge-client';
+import { AgentCommandExecutor } from './core/agent-commands';
 import { ConnectionSupervisor } from './core/connection';
 import type { ConnectionStatus } from './core/connection';
 import { NexusError } from './core/errors';
@@ -133,6 +134,7 @@ export interface UserscriptRuntime {
   requests: RequestManager | null;
   handler: MessageHandler | null;
   supervisor: ConnectionSupervisor | null;
+  commands: AgentCommandExecutor | null;
   logger: Logger;
   status: () => ConnectionStatus | 'unconfigured';
   stop: () => void;
@@ -160,6 +162,7 @@ export function createRuntime(options: RuntimeOptions = {}): UserscriptRuntime {
       requests: null,
       handler: null,
       supervisor: null,
+      commands: null,
       logger,
       status: () => 'unconfigured',
       stop: () => undefined,
@@ -221,6 +224,15 @@ export function createRuntime(options: RuntimeOptions = {}): UserscriptRuntime {
     socketFactory: options.socketFactory,
   });
 
+  // The agent-mode executor drives the provider's agent UI (keep working, create
+  // PR, select repository, stop) through the adapter's declared selectors.
+  const commands = new AgentCommandExecutor({
+    getAdapter,
+    requests,
+    pageState,
+    root: options.root,
+  });
+
   const handler = new MessageHandler({
     client,
     requests,
@@ -228,6 +240,7 @@ export function createRuntime(options: RuntimeOptions = {}): UserscriptRuntime {
     logger,
     getAdapter,
     setAdapter,
+    commands,
   });
 
   respond = (response) => {
@@ -283,6 +296,7 @@ export function createRuntime(options: RuntimeOptions = {}): UserscriptRuntime {
     requests,
     handler,
     supervisor,
+    commands,
     logger,
     status: () => supervisor.currentStatus,
     stop: () => supervisor.stop(),

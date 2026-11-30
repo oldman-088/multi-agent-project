@@ -15,6 +15,7 @@ export type InboundFrameType =
   | 'SEND_MESSAGE'
   | 'CANCEL'
   | 'ADAPTER'
+  | 'AGENT_COMMAND'
   | 'ERROR';
 
 export interface HeartbeatAckFrame {
@@ -52,6 +53,21 @@ export interface AdapterFrame {
   yaml: string;
 }
 
+/**
+ * An agent-mode command from the bridge (SPEC §6 Phase 1.3, §4.4).
+ *
+ * `command` is one of the nine names in `core/agent-commands.ts`; an unknown name
+ * is answered with a typed error rather than dropped, so the bridge never waits
+ * for a result that will not come.
+ */
+export interface AgentCommandFrame {
+  type: 'AGENT_COMMAND';
+  command_id: string;
+  command: string;
+  arguments?: Record<string, string>;
+  request_id?: string;
+}
+
 export interface ErrorFrame {
   type: 'ERROR';
   code: string;
@@ -64,6 +80,7 @@ export type InboundFrame =
   | SendMessageFrame
   | CancelFrame
   | AdapterFrame
+  | AgentCommandFrame
   | ErrorFrame;
 
 export class FrameValidationError extends Error {
@@ -77,6 +94,56 @@ export class FrameValidationError extends Error {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Longest argument name an agent command may carry. */
+const MAX_COMMAND_ARGUMENTS = 16;
+/** Longest value a non-prompt argument may carry. */
+const MAX_COMMAND_ARGUMENT_CHARS = 2_000;
+/** Argument names are snake_case identifiers, so nothing exotic reaches the page. */
+const COMMAND_ARGUMENT_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * Per-argument length ceilings.
+ *
+ * The known arguments reuse the bounds the rest of the protocol already uses for
+ * the same fields, so an agent command can never carry a longer id than a
+ * `SEND_MESSAGE` frame.
+ */
+const COMMAND_ARGUMENT_LIMITS: Record<string, number> = {
+  prompt: MAX_PROMPT_CHARS,
+  request_id: 128,
+  idempotency_key: 256,
+  repo: 400,
+};
+
+/**
+ * Validate the `arguments` of an agent command.
+ *
+ * The bridge is untrusted input (AGENTS.md §5): names must be identifiers, values
+ * must be strings, and every value is bounded. Unknown names are kept (the
+ * command decides what to read) but they can never carry more than the bound.
+ */
+export function validateCommandArguments(raw: unknown): Record<string, string> {
+  if (raw === undefined || raw === null) return {};
+  if (!isRecord(raw)) throw new FrameValidationError('"arguments" must be an object');
+  const keys = Object.keys(raw);
+  if (keys.length > MAX_COMMAND_ARGUMENTS) {
+    throw new FrameValidationError('"arguments" carries too many keys');
+  }
+  const result: Record<string, string> = {};
+  for (const key of keys) {
+    if (!COMMAND_ARGUMENT_NAME.test(key)) {
+      throw new FrameValidationError(`"arguments.${key}" is not a valid argument name`);
+    }
+    const value = raw[key];
+    if (typeof value !== 'string') {
+      throw new FrameValidationError(`"arguments.${key}" must be a string`);
+    }
+    const max = COMMAND_ARGUMENT_LIMITS[key] ?? MAX_COMMAND_ARGUMENT_CHARS;
+    result[key] = value.length > max ? value.slice(0, max) : value;
+  }
+  return result;
 }
 
 function requireString(
@@ -154,6 +221,18 @@ export function validateInboundFrame(raw: unknown): InboundFrame | null {
         ...(typeof raw.version === 'number' ? { version: raw.version } : {}),
         yaml: requireString(raw, 'yaml', { max: 64_000 }),
       };
+    case 'AGENT_COMMAND': {
+      const commandId = requireString(raw, 'command_id', { max: 128 });
+      const command = requireString(raw, 'command', { max: 64 });
+      const args = validateCommandArguments(raw.arguments);
+      return {
+        type: 'AGENT_COMMAND',
+        command_id: commandId,
+        command,
+        ...(Object.keys(args).length > 0 ? { arguments: args } : {}),
+        ...(typeof raw.request_id === 'string' ? { request_id: raw.request_id.slice(0, 128) } : {}),
+      };
+    }
     case 'ERROR':
       return {
         type: 'ERROR',

@@ -29,8 +29,12 @@ README stating the terms-check requirement (SPEC §6 Phase 1.3); none ships enab
   selector, and the stop selectors. It never reads cookies, `localStorage` keys it does
   not own, passwords, tokens shown on the page, or any browser profile data.
 - **Writes:** the prompt text into the adapter's input, then a click on the adapter's
-  send control. Nothing else is mutated, and the script never clicks a stop selector
-  (verification, login, terms) — those only cause `USER_ACTION_REQUIRED`.
+  send control. The agent-mode commands (`docs/PROTOCOL.md` §6.1.2) add three more
+  page actions, each of them a click or a selection on a control the adapter declares:
+  the keep-working control, the create-PR control, and the provider's own stop
+  control; `select_repo` sets the value of the repository select and dispatches a
+  `change` event. `new_session` clears the reply container. The script never clicks a
+  stop selector (verification, login, terms) — those only cause `USER_ACTION_REQUIRED`.
 - **Stores:** `nexus_bridge_url`, `nexus_device_id`, `nexus_device_token`,
   `nexus_provider`, and the adapter YAML last served by the bridge. Prompts and responses
   are never stored.

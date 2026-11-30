@@ -41,15 +41,37 @@ export const MOCK_PAGE_HTML = `
     <button id="send-button" type="button">Send</button>
     <button id="stop-button" type="button" hidden>Stop</button>
   </footer>
-  <section id="agent-mode" hidden>
-    <button id="keep-working-btn" type="button" hidden>Keep working</button>
-    <button id="create-pr-btn" type="button" hidden>Create PR</button>
-  </section>
-</main>
+      <section id="agent-mode" hidden>
+        <button id="keep-working-btn" type="button" hidden>Keep working</button>
+        <button id="create-pr-btn" type="button" hidden>Create PR</button>
+        <output id="pr-output" hidden></output>
+      </section>
+    </main>
 `;
 
 export function renderMockPage(): void {
   document.body.innerHTML = MOCK_PAGE_HTML;
+}
+
+/** The mock provider's own behaviour script (`integrations/mock-provider/mock.js`). */
+export function readMockProviderScript(): string {
+  return readFileSync(join(here, '..', '..', 'mock-provider', 'mock.js'), 'utf8');
+}
+
+/**
+ * Load the *real* mock provider script into the page.
+ *
+ * The agent-mode commands act on a provider UI, so the tests drive the provider
+ * that ships with the repository instead of a re-implementation of it: the
+ * keep-working control reveals the PR control, and the PR control publishes the
+ * pull-request URL. That keeps the adapter and the page honest with each other.
+ *
+ * The page must already be rendered: the script attaches its listeners on load.
+ */
+export function loadMockProvider(): void {
+  const script = readMockProviderScript();
+  // The script is an IIFE that only touches `document` and `window`.
+  new Function(script).call(window);
 }
 
 /** Show/hide one of the mock banners without touching the rest of the page. */
