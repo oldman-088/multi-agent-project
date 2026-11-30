@@ -419,9 +419,15 @@ def _quiet_sqlalchemy_logging() -> None:
 
 
 def _database_url_for(admin_url: str, database: str) -> str:
-    """Rebuild the URL against another database, keeping the driver and the credentials."""
+    """Rebuild the URL against another database, keeping the driver and the credentials.
+
+    ``str(URL)`` renders the password as ``***`` (SQLAlchemy's repr hides secrets), which
+    silently breaks any consumer of the returned URL — Alembic connects with it. The
+    explicit ``render_as_string(hide_password=False)`` keeps the real credential. This
+    string stays inside the process: it is never logged, asserted on, or written to disk.
+    """
     parsed = sa.engine.make_url(admin_url)
-    return str(parsed.set(database=database))
+    return parsed.set(database=database).render_as_string(hide_password=False)
 
 
 async def _admin_connection(admin_url: str) -> Any:
@@ -918,6 +924,24 @@ def test_a_non_postgres_url_is_skipped_instead_of_misreported(
     with pytest.raises(pytest.skip.Exception) as skip:
         _postgres_url()
     assert "not a PostgreSQL URL" in str(skip.value)
+
+
+def test_the_scratch_url_keeps_the_password_the_server_accepts() -> None:
+    """The per-database URL must carry the real password, not SQLAlchemy's ``***``.
+
+    ``str(URL)`` hides the password; handing that string to Alembic makes every
+    migration fail with "password authentication failed" on any server that requires
+    one (exactly what CI's postgres service does). This is a pure string test so it
+    runs with or without a server.
+    """
+    admin = "postgresql://parity_user:a-real-looking-password@127.0.0.1:5432/postgres"
+    scratch = _database_url_for(admin, "nexus_parity_abc123")
+    assert "***" not in scratch
+    assert "a-real-looking-password" in scratch
+    parsed = sa.engine.make_url(scratch)
+    assert parsed.password == "a-real-looking-password"
+    assert parsed.database == "nexus_parity_abc123"
+    assert parsed.drivername.startswith("postgresql")
 
 
 def test_an_unreachable_server_is_skipped_instead_of_failing(

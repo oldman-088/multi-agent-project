@@ -153,12 +153,13 @@ npm install vitest@^5.1.2 vite@^8.4.0 @vitejs/plugin-react@^6.3.0 react-router-d
 | تكافؤ SQLite ↔ PostgreSQL | ✅ 0 فروق في الجداول/الأعمدة/المفاتيح الأساسية/الفهارس غير الفريدة/قيود UNIQUE/المفاتيح الأجنبية و`ON DELETE` |
 | فرق DDL الوحيد المسموح | فهارس PostgreSQL الضمنية: `organizations_slug_key`، `users_email_key`، `auth_sessions_token_hash_key`، `browser_devices_credential_hash_key`، `uq_org_member_org_user`، `uq_adapter_org_provider_ver`، `uq_agent_version_num`، `uq_events_run_sequence`، `uq_tool_def_org_slug` (تُنشئ SQLite قيدًا لا فهرسًا) |
 | دورة ORM على PostgreSQL | ✅ `server_default` و`sa.JSON` وUNIQUE و`ON DELETE CASCADE` |
-| `pytest tests/test_postgres_parity.py` بلا `NEXUS_TEST_POSTGRES_URL` | ✅ `6 passed, 8 skipped` — الستة الثابتة (وجود الهجرة، صراحة التخطي، رفض URL غير PostgreSQL، خادم غير قابل للوصول، ربط البوابة، مطابقة الوثائق) تمر، والثمانية التي تحتاج خادمًا تُتخطّى بسببه المُسجَّل (لا نتيجة مزيفة) |
-| `pytest tests/test_postgres_parity.py` مع `NEXUS_TEST_POSTGRES_URL` | ✅ `14 passed` في 2.92s (0 skipped) |
+| `pytest tests/test_postgres_parity.py` بلا `NEXUS_TEST_POSTGRES_URL` | ✅ `7 passed, 8 skipped` — السبعة الثابتة (وجود الهجرة، صراحة التخطي، رفض URL غير PostgreSQL، خادم غير قابل للوصول، سلامة اعتماد قاعدة العزل، ربط البوابة، مطابقة الوثائق) تمر، والثمانية التي تحتاج خادمًا تُتخطّى بسببه المُسجَّل (لا نتيجة مزيفة) |
+| `pytest tests/test_postgres_parity.py` مع `NEXUS_TEST_POSTGRES_URL` | ✅ `15 passed` (0 skipped) — على خادم socket محلي، وعلى خادم TCP بكلمة مرور مطابق لخدمة CI |
 
 ### 5أ.4 ما لا يثبته هذا الفحص (حدود صريحة)
 
 - لا يثبت نشرًا إنتاجيًّا على PostgreSQL: لا نسخ احتياطي/استعادة مُجرَّبان، ولا TLS، ولا ترقية نسخة الخادم، ولا حجم بيانات حقيقي.
+- **علة اكتُشفت وأُصلحت في هذه المهمة:** كانت قاعدة العزل تُبنى بـ `str(URL)`، وSQLAlchemy يُخفي كلمة المرور كـ `***`، فتصل كلمة مرور غير صحيحة إلى Alembic ويفشل `upgrade head` على أي خادم يتطلب كلمة مرور (خدمة CI تحديدًا). لم يظهر ذلك محليًا لأن الخادم المحلي بلا كلمة مرور. الإصلاح: `render_as_string(hide_password=False)`، مع اختبار انحدار ثابت (`test_the_scratch_url_keeps_the_password_the_server_accepts`).
 - لا يثبت ترقية قاعدة بيانات **تحتوي بيانات** من إصدار سابق (الهجرة الوحيدة الحالية `0001_initial_schema` تُنشئ المخطط من الصفر).
 - لا يغطي أي هجرة مستقبلية تلقائيًا: أي `versions/0002_*.py` جديدة يجب أن تمر بنفس الدورة، والفحص يقرأ سلسلة Alembic كاملة لذلك يغطيها عند إضافتها.
 - لا يقارن أنواع PostgreSQL الدقيقة بالأطوال (مثل `VARCHAR(64)`) بين اللهجتين؛ يقارن عائلة النوع، بينما يتحقق فحص المطابقة مع ORM من النوع الكامل على PostgreSQL.
