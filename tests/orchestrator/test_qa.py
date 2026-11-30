@@ -186,6 +186,13 @@ class TestDefaultChecks:
             # Tri-locale coverage, RTL correctness and accessibility conformance
             # (docs/SPEC.md §8.2 / §9).
             "tests/test_i18n_accessibility.py",
+            # Production guards: OpenAPI export, production secret barrier and
+            # environment-tuned session-cookie Secure flag (AATM-4084c396).
+            "tests/test_production_guards.py",
+            # OpenAPI contract export and drift check (AATM-c41203d0).
+            "tests/test_openapi.py",
+            # Production configuration guards (AATM-c41203d0).
+            "tests/test_config_guards.py",
         }
         assert tests[-1] == "-q"
 

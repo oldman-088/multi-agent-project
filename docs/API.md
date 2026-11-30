@@ -9,6 +9,13 @@
 > proxy) and inside the Electron shell alike. Never hard-code `localhost` or
 > `127.0.0.1` in frontend source (AGENTS.md §6).
 
+## OpenAPI specification
+
+The machine-readable OpenAPI spec for the running FastAPI app is generated from
+the actual application and committed at `docs/openapi.json`. It is the source of
+truth for the request/response schemas, and the endpoint table below reflects
+the public contract subset it exposes.
+
 ## Conventions
 
 - Base path: `/api` (and `/ws/runs/{id}` for live run event replay/streaming).
