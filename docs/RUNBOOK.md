@@ -1,11 +1,12 @@
 # كتاب التشغيل — NEXUS AGENT OS / Operations Runbook
 
 > **تحديث الحالة (2026-11-30 مع `AATM-890f4833`):** تم مراجعة هذا الكتاب كاملًا في هذه المهمة ضد إعدادات الحاويات الحالية (`docker-compose.yml`، `infrastructure/docker/*.Dockerfile`، `.env.example`)، وحُلِّلت التناقضات القديمة — منها الادعاء بأن الخلفية `[pending]` رغم وجودها في الشجرة، وأن الكومة «غير مكتملة»، وأن الحاويات لا تُعيد التشغيل رغم `restart: unless-stopped`. إجراء **النشر الموثوق للإنتاج** (TLS، إدارة الأسرار، استمرارية البيانات، ترقية/إرجاع الهجرات، فحوص الصحة) مُوثَّق في §7، وهو مطابق لما توفره الشجرة حاليًا. استخدم `docs/INSTALL.md` للتثبيت، و`docs/DEVELOPMENT.md` للتطوير، و`docs/DEPLOYMENT.md` للنشر، و`docs/IMPLEMENTATION_STATUS.md` للحالة الحالية. لا تنقل أرقام الاختبارات/CI القديمة هنا إلى تقرير جديد.
+> **تحديث (2026-11-30 مع `AATM-6e3f6d2c-dcca-43ba-bdc8-0c65c6ea0352`):** أُصلحت ادعاءات `[pending]` المتبقية عن الخلفية المسلَّمة — سطر المتغيّرات في §2.3، صفّ `uvicorn` في جدول المنافذ §4، ومعلّق الترقية في §5 — فالمشغّل والأوامر فيهما مبنيّة على ملفات موجودة فعلاً في الشجرة وتعمل داخل الكومة (§6). أُضيف فحص في `tests/ci/check-delivery-docs.mjs` يمنع عودة أي ادعاء من هذا القبيل على الملفات المسلَّمة، وحُدِّث سجل §11 بأرقام هذه البيئة الفعلية.
 
 | | |
 |---|---|
 | **المسار (Path)** | `docs/RUNBOOK.md` |
-| **الإصدار (Version)** | 1.1 — راجع ومصحَّح ضد رأس `main` (`7e7d13a`) مع `AATM-890f4833` |
+| **الإصدار (Version)** | 1.2 — راجع ضد رأس `main` (`abc34e2`) مع `AATM-6e3f6d2c`: إصلاح ادعاءات الخلفية `[pending]` + فحص منع العود + تحديث سجل §11 |
 | **النطاق (Scope)** | النظام المتكامل كما هو موجود فعليًا في هذا المستودع: شريحة الواجهة الأمامية + محرّك سجل المهام + بوابة الجودة + خط CI |
 | **مرجعية عليا (Upstream spec)** | `docs/SPEC.md` (§9 بوابة الجودة، §10 تخطيط المستودع، §11 الوثائق المطلوبة) |
 | **العقود (Contracts)** | `docs/API.md` (عقد REST للواجهة) · `docs/ORCHESTRATION.md` (عقد سجل المهام) |
@@ -59,7 +60,7 @@
 
 ### 2.3 متغيّرات البيئة
 
-لا يقرأ أي كود مسلَّم متغيّرات بيئة إلزامية: التشغيل المحلي للواجهة يعمل بقيمه الافتراضية. المتغيّرات التالية يفرضها **خط CI** وستلزم الخلفية عند تسليمها `[pending]`؛ مذكورة هنا لأنها جزء من تعريف «جاهزية التشغيل»:
+لا يقرأ أي كود مسلَّم متغيّرات بيئة إلزامية: التشغيل المحلي للواجهة يعمل بقيمه الافتراضية. المتغيّرات التالية يفرضها **خط CI** وتلزِم الخلفية المسلَّمة وتعمل الآن داخل الكومة (§6)؛ مذكورة هنا لأنها جزء من تعريف «جاهزية التشغيل»:
 
 | المتغيّر | قيمته في CI | الاستخدام | إلزاميته الآن |
 |---|---|---|---|
@@ -101,7 +102,7 @@ npm test                          # vitest run
 npm run dev                       # يستمع على 0.0.0.0:3000  (root = frontend/)
 ```
 
-**التحقّق البصري بعد الخطوة 4:** افتح `/` → تظهر «Command Center» مع رابطَين (Chat / Agents)؛ و`/chat` و`/agents` تعرضان حالة تحميل ثم حالة خطأ نظيفة إن لم تكن الخلفية تعمل (الطلب يرجع `500` من وكيل Vite مع `ECONNREFUSED 127.0.0.1:8000` في سجل المطوّر). هذا **سلوك مُتوقَّع ومُختبَر** — لا عطل؛ انظر §10 و§11.
+**التحقّق البصري بعد الخطوة 4:** افتح `/` → تظهر «Command Center» مع رابطَين (Chat / Agents)؛ و`/chat` و`/agents` تعرضان حالة تحميل ثم حالة خطأ نظيفة إن لم تكن الخلفية تعمل (الطلب يرجع `502` من وكيل Vite مع `ECONNREFUSED 127.0.0.1:8000` في سجل المطوّر). هذا **سلوك مُتوقَّع ومُختبَر** — لا عطل؛ انظر §10 و§11.
 
 ### 3.1 بيئة Python مُدارة خارجيًا (PEP 668)
 
@@ -162,7 +163,7 @@ PY
 |---|---|---|---|
 | خادم Vite للواجهة | `3000` على `0.0.0.0` | `vite.config.ts` (`server.host/port`) | `allowedHosts: true` كي يعمل عبر وكلاء المعاينة |
 | وكيل `/api` → الخلفية | هدف `API_BASE_URL`، افتراضيًا `127.0.0.1:8000` | `vite.config.ts` | `changeOrigin: true` |
-| خلفية FastAPI (uvicorn) | `8000` | أمر CI في `e2e` | `uvicorn backend.app.main:app` — الشريحة `[pending]` |
+| خلفية FastAPI (uvicorn) | `8000` | أمر CI في `e2e` | `uvicorn backend.app.main:app` — مُسلَّمة: §5 مباشرة و§6 داخل الحاوية |
 | الجسر المحلي للمتصفح | `127.0.0.1` فقط، منفذ قابل للضبط | `docs/SPEC.md §3.2 / §6 Phase 1` | **لا يربط على واجهة شبكية أبدًا**؛ الشريحة `[pending]` |
 
 قاعدة معمارية لا تُنقض (`AGENTS.md` §6): مصدر الواجهة يستخدم مسارات نسبية `/api/...` و`/ws/...` دائمًا، ولا يكتب `localhost`/`127.0.0.1`. الاختبار `frontend/src/__tests__/no-direct-api-calls.test.ts` يفرض أن `frontend/src/api/client.ts` وحده يلمس الشبكة، و`frontend/src/api/client-contract.test.ts` يفرض تطابق `docs/API.md` مع `API_ENDPOINTS` في الاتجاهين.
@@ -178,7 +179,6 @@ PY
 export NEXUS_DATABASE_URL="sqlite+aiosqlite:////tmp/nexus_local.db"
 export NEXUS_JWT_SECRET="<قيمة عشوائية طويلة، لا تُلتزم>"
 export NEXUS_ENCRYPTION_KEY="<مفتاح 32-byte عشوائي، لا يُلتزم>"
-# backend/alembic.ini و backend/app/main.py: [pending] — غير مسلَّمتَين
 (cd backend && alembic upgrade head)
 
 # 2) الخلفية (نافذة طرفية)
@@ -350,7 +350,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | `ManifestError: dependencies form a cycle` | رسم دائري في السجل | اكسر الحلقة ثم أعد التحقّق | الحلقة تتحكم بترتيب التنسيق، لا تُعطّل التدقيق |
 | `ManifestError: unknown field(s) [...]` | حقل زائد على السجل | السجل **خمسة حقول لا أكثر** | احذف الحقول الإضافية |
 | `ManifestError: cannot read manifest …` | ملف ناقص/JSON معطوب | `python -m json.tool tasks.json` لعزل الخطأ | تحقّق من الترميز UTF-8 |
-| `/api/*` يرجع `500`/`ECONNREFUSED` في المتصفح | الخلفية مقلوعة أو `API_BASE_URL` خاطئ | `curl $API_BASE_URL/api/health`؛ أعيد تشغيل خادم التطوير بعد تصحيح المتغيّر | الهدف يُقرأ عند إقلاع Vite: **أعد التشغيل** لا تُعيد التحميل فقط |
+| `/api/*` يرجع `502`/`ECONNREFUSED` في المتصفح | الخلفية مقلوعة أو `API_BASE_URL` خاطئ | `curl $API_BASE_URL/api/health`؛ أعيد تشغيل خادم التطوير بعد تصحيح المتغيّر | الهدف يُقرأ عند إقلاع Vite: **أعد التشغيل** لا تُعيد التحميل فقط |
 | واجهة `/agents` تعرض «Failed to load agents» | نفس العطل السابق | هذا **السلوك الصحيح**: `AgentsPage` تعرض حالة خطأ بدل الانفجار | شغّل الخلفية أو اقبل الحالة في البيئة المحلية |
 | `CORS` أو `404` على `/api/...` | استدعاء مباشر من مكوّن بدل العميل | أعد الطلب عبر `apiClient` في `frontend/src/api/client.ts` | الاختبار `no-direct-api-calls.test.ts` يمنع الدمج |
 | `npx tsc --noEmit` يفشل على ملف اختبار | `noUnusedLocals/noUnusedParameters: true` | احذف المتغيّرات غير المستخدمة | لا تُرخِ صرامة `tsconfig.json` |
@@ -388,25 +388,25 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 
 ## 11. سجل التحقّق من هذا الكتاب (commands actually run)
 
-نُفِّذت على بيئة التسليم (Node 22.22.3 · Python 3.11.2 · بدون Docker) بعد تثبيت الاعتماديات:
+نُفِّذت على بيئة التسليم (Node 22.22.3 · Python 3.11.2 · بدون Docker) بعد تثبيت الاعتماديات؛ **حُدِّثت الأرقام أدناه في `AATM-6e3f6d2c` (2026-11-30)** بإعادة تشغيل كل فحص محلي مذكور، وأرقام مهمتَي CI تُقرأ من check runs لهذا الرأس لا من هذا الجدول:
 
 | الفحص | الأمر | النتيجة الفعلية |
 |---|---|---|
-| بوابة الجودة | `bash scripts/check.sh` | ✅ `CHECK PASSED` — ruff نظيف، `89 files already formatted`، mypy `Success: no issues found in 60 source files`، `pytest`: **511 passed, 15 skipped, 4 xfailed** (بما فيها `tests/test_deployment_upgrade_rollback.py`) |
+| بوابة الجودة | `bash scripts/check.sh` | ✅ `CHECK PASSED` — ruff نظيف، `90 files already formatted`، mypy `Success: no issues found in 60 source files`، `pytest`: **516 passed, 10 skipped, 4 xfailed** (بما فيها `tests/test_deployment_upgrade_rollback.py`؛ الأرقام من تشغيل `AATM-6e3f6d2c` بعد تثبيت `npm ci`) |
 | مسار الترقية/الإرجاع (SQLite) | `alembic upgrade head` → `downgrade base` → `upgrade head` + `downgrade -1` على قاعدة مؤقتة، و`tests/test_deployment_upgrade_rollback.py` | ✅ **نُفِّذ 2026-11-30**: بعد `upgrade head` يكون الإصدار عند الرأس مع الجداول الكاملة، وبعد `downgrade base` يبقى `alembic_version` فقط، وبعد `upgrade head` الثاني تعود 23 جدولًا؛ الاختباران يمران في بوابة `scripts/check.sh` (وهي تغطي `downgrade -1` أيضًا). على PostgreSQL تُنفَّذ الدورة نفسها في مهمة `check` من CI عبر `tests/test_postgres_parity.py` |
 | أنواع TS | `npx tsc --noEmit` | ✅ exit 0، لا مخرجات |
 | اختبارات الوحدة | `npm test` | ✅ **89 passed** في 10 ملفات |
 | مُدقّق ملف CI | `node tests/ci/check-ci-workflow.mjs` | ✅ **34 passed, 0 failed** (يشمل 4 فحوصات تُبقي بوابة الوثائق موصولة بمهمة `validate`) |
-| مُدقّق الوثائق | `node tests/ci/check-delivery-docs.mjs` | ✅ **54 passed, 0 failed** — البنية، أوامر npm، وجود المسارات، المنافذ/الصحة/المتغيّرات، وتكوين الحاويات |
+| مُدقّق الوثائق | `node tests/ci/check-delivery-docs.mjs` | ✅ **56 passed, 0 failed** — البنية، أوامر npm، وجود المسارات، المنافذ/الصحة/المتغيّرات، تكوين الحاويات، وصراحة ادعاءات الخلفية في هذا الكتاب (فحص جديد في `AATM-6e3f6d2c`) |
 | تشغيل الواجهة | `npm run dev` | ✅ يخدم على `:3000` |
 | الحاويات | `docker --version` | ⛔ غير متوفر في بيئة التسليم (Node 22.22.3 · Python 3.11.2) — لذلك **لم يُنفَّذ** `docker compose up` محليًا في هذا التسليم؛ الإقلاع وفحوص الصحة مُنفَّذان في CI (مهمة `containers`) والنتيجة تُقرأ من check runs للرأس لا من هذا السطر |
 | إقلاع الكومة في CI | مهمة `containers` — `docker compose config` → `build` → `up -d` → انتظار `healthy` → `curl /api/health` | ✅ **نجحت** على رأس هذا التسليم: الصورتان تُبنَيان، والخدمات الثلاث `healthy`، و`/api/health` يردّ `status: ok` و`database: ok` مباشرة ومن خلال وكيل الواجهة، وPostgreSQL 16.16 بمخطط مُهاجَر (23 جدولًا في `public` مع `Running upgrade` في سجل الخلفية)، و`NEXUS_RUN_MIGRATIONS=0` يتخطى الترحيل فعلًا |
 | أول تشغيلَين للحاويات في CI | نفس المهمة | ⛔ **أحمر ثم أخضر**: الأول فشل بعد بناء ناجح، والثاني فشل بـ`EACCES: permission denied, open '/src/vite.config.ts.timestamp-….mjs'` — لأن مجلد عمل صورة الواجهة كان مملوكًا لـroot. سبب العطل يظهر الآن في `::error::` annotations لنفس المهمة، فلا يُشخَّص بالتخمين |
-| تكوين الحاويات (ثابت) | `python3 - <<'PY'` تحليل YAML + `tests/acceptance/test_container_config.py` | ✅ 32 فحصًا: الخدمات، المنافذ loopback-only، فحوص الصحة، `${VAR:?}` بلا أسرار، `.dockerignore` |
-| بناء الإنتاج | `npm run build` | ✅ `✓ built in 140ms`؛ المخرجات `frontend/dist/index.html` + أصلَين (JS ‏216.72 kB، CSS ‏5.14 kB) |
-| تقديم الأثر المبني | `npx vite preview` | ✅ `200` على `:4173` ويخدم `frontend/dist` مع `lang="ar" dir="rtl"` |
-| الوكيل بدون خلفية | `curl http://127.0.0.1:3000/api/agents` | ⚠️ `500` مع `[vite] http proxy error: /api/agents` و`connect ECONNREFUSED 127.0.0.1:8000` في سجل المطوّر — **هذا هو سطر §10 الأول للأعطال، وهو متوقع** |
-| إعادة الفحص على نسخة نظيفة | `git clone` للفرع ثم تشغيل المُدقِّقَين داخلها | ✅ 54 passed, 0 failed — يُثبت أن الفحص لا يعتمد على `node_modules` أو `.venv` أو مخرجات بناء محلية |
+| تكوين الحاويات (ثابت) | `python3 - <<'PY'` تحليل YAML + `tests/acceptance/test_container_config.py` | ✅ **36 فحصًا** (تُشغَّل مع `tests/acceptance/test_one_command_stack.py` الإضافي بـ 8 فحوص): الخدمات، المنافذ loopback-only، فحوص الصحة، `${VAR:?}` بلا أسرار، `.dockerignore` |
+| بناء الإنتاج | `npm run build` | ✅ `✓ built in 194ms`؛ المخرجات `frontend/dist/index.html` + أصلَين (JS ‏216.72 kB، CSS ‏5.14 kB) |
+| تقديم الأثر المبني | `npx vite preview` | ✅ `200` على `:3000` (يعكس منفذ `server` في `vite.config.ts`) ويخدم `frontend/dist` مع `lang="ar" dir="rtl"` |
+| الوكيل بدون خلفية | `curl http://127.0.0.1:3000/api/agents` | ⚠️ `502` مع `[vite] http proxy error: /api/agents` و`connect ECONNREFUSED 127.0.0.1:8000` في سجل المطوّر — **هذا هو سطر §10 الأول للأعطال، وهو متوقع** (رُجِّع رمز الحالة من `500` إلى `502` بما يقيسه Vite فعليًا في هذا الإصدار) |
+| إعادة الفحص على نسخة نظيفة | `git clone` للفرع ثم تشغيل المُدقِّقَين داخلها | ✅ 56 passed, 0 failed — يُثبت أن الفحص لا يعتمد على `node_modules` أو `.venv` أو مخرجات بناء محلية |
 
 **ما لم يُتح فحصه هنا وبصراحة:** `docker compose up` و`docker compose config` (لا Docker في بيئة التسليم) — فُحِصا ثابتًا بـ YAML/اختبارات pytest ونُفِّذا فعليًا في مهمة `containers` من CI؛ والإرجاع عبر وسم الصورة، والنسخ/الاستعادة الفعلية، وإنهاء HTTPS أمام الكومة — لم تُنفَّذ في بيئة لا Docker فيها، وهي موثَّقة في §7 ومحدَّدة كفجوات في §6 أعلاه. ادّعاء خُضرة أيٍّ منها محليًا يكون كذبًا. الفجوات مسجَّلة في §6 أعلاه وفي §4.4 و§6 من `docs/DELIVERY.md`.
 

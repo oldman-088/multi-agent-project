@@ -442,6 +442,32 @@ section('Container-configuration consistency', () => {
 });
 
 /* -------------------------------------------------------------------------- */
+section('RUNBOOK does not claim the delivered backend is still pending', () => {
+  // RUNBOOK §12.5: when the book contradicts the tree, fix the doc AND add the
+  // check that keeps the contradiction from coming back. The backend slice
+  // (backend/app/main.py + backend/alembic.ini) ships and the containers boot it
+  // (RUNBOOK §5/§6), so no RUNBOOK line may pair those artifacts with a pending
+  // or "not delivered" marker. DELIVERY.md is deliberately out of scope: its
+  // banner declares it a historical snapshot whose tables were not all corrected.
+  const runbookLines = lines(runbook);
+  const deliveredBackend = ['backend/app/main.py', 'backend.app.main', 'backend/alembic.ini'];
+  const stale = runbookLines.filter(
+    (line) =>
+      deliveredBackend.some((token) => line.includes(token)) &&
+      (line.includes(PENDING_MARKER) || /غير مسلَّم|غير مُسلَّم/.test(line)),
+  );
+  check(
+    'RUNBOOK never marks the delivered backend files as not delivered',
+    stale.length === 0,
+    stale.map((l) => l.trim().slice(0, 80)).join(' ⏎ '),
+  );
+  check(
+    'RUNBOOK prerequisites no longer say the backend is still awaiting delivery',
+    !runbook.includes('وستلزم الخلفية عند تسليمها'),
+  );
+});
+
+/* -------------------------------------------------------------------------- */
 section('No contradiction with docs/SPEC.md', () => {
   const contractPath = 'docs/ORCHESTRATION.md';
   const spec = readFileSync(join(repoRoot, 'docs', 'SPEC.md'), 'utf8');
