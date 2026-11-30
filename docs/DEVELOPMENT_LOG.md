@@ -287,9 +287,9 @@
 
 | الأمر | النتيجة الفعلية |
 |---|---|
-| `NEXUS_TEST_POSTGRES_URL=postgresql://…@/postgres?host=/tmp/pgdata-…` + `python -m pytest tests/test_postgres_parity.py` | **14 passed في 3.08s** (0 skipped) على PostgreSQL 16.2 |
+| `NEXUS_TEST_POSTGRES_URL=postgresql://…@/postgres?host=/tmp/pgdata-…` + `python -m pytest tests/test_postgres_parity.py` | **14 passed في 2.92s** (0 skipped) على PostgreSQL 16.2 |
 | `python -m pytest tests/test_postgres_parity.py` (بلا المتغيّر) | **6 passed, 8 skipped** — التخطي بسببه المُسجَّل |
-| نفس الأمر مع URL صحيح الشكل لكن خادمًا غير قائم (`127.0.0.1:1`) | **6 passed, 8 skipped** — رسالة `no PostgreSQL server is reachable … recorded skip, not a pass` بدل فشل مضلِّل |
+| نفس الأمر مع URL صحيح الشكل لكن خادمًا غير قائم (`127.0.0.1:1`) | **6 passed, 8 skipped** — رسالة `no PostgreSQL server is usable … recorded skip, not a pass` بدل فشل مضلِّل |
 | `bash scripts/check.sh` في CI (PR #55، مهمة `check`) | فشل أولًا أثناء الاتصال بـ PostgreSQL لأن `NEXUS_TEST_POSTGRES_URL` أشّر إلى خدمة لم تُصبح جاهزة؛ لذلك أُضيف فحص إمكانية الوصول كتخطٍّ صريح وأُعيد الدفع |
 | `bash scripts/check.sh` (بلا المتغيّر) | **CHECK PASSED** — pytest: 471 passed, 15 skipped, 4 xfailed |
 | `NEXUS_TEST_POSTGRES_URL=… bash scripts/check.sh tests` ثم نفس الأمر بلا المتغيّر | CHECK PASSED في الحالتين؛ المجموعة كاملة: بلا PostgreSQL 471 passed/15 skipped، ومع PostgreSQL 479 passed/7 skipped، 4 xfailed |
@@ -302,6 +302,7 @@
 - التحقق جرى على خادم PostgreSQL 16.2 عابر في بيئة التسليم، لا على قاعدة إنتاج ولا على بيانات فعلية؛ ولا نسخ احتياطي/استعادة ولا TLS.
 - `downgrade base` يمرّ لأن الهجرة الوحيدة تدعمه؛ أي هجرة لاحقة يجب أن تحافظ على هذه الدورة.
 - المقارنة بين اللهجتين على عائلة النوع (لا الطول) عن قصد، لأن SQLite يرجع `VARCHAR(64)` بينما PostgreSQL يرجع `VARCHAR`؛ الطول مغطى بفحص المطابقة مع `Base.metadata` على PostgreSQL وبـ DDL الهجرة.
+- `.github/workflows/ci.yml` (متابعة CI على PR #55): أُضيف خطوة `Probe the PostgreSQL service` غير حاجزة (`continue-on-error: true`) تتحقق من **تسجيل الدخول + `CREATE DATABASE`** بنفس الاعتماد المثبَّت قبل البوابة، وتُصدر `::warning` باسم «service-container problem, NOT a schema parity failure» عند تعذّره؛ فأي تعذّر اتصال يُقرأ كتخطٍّ مُسجَّل في pytest وتشخيص خدمة، لا كانحراف مخطط. كذلك صُحّح فحص سجل Alembic في مهمة `containers`: `docker compose logs backend` كان يُقرأ عبر أنبوب `grep -q` الذي يقطع القراءة مبكرًا فيبدو السجل بلا سطر `Running upgrade` رغم وجوده؛ صار يُكتب إلى ملف `/tmp/nexus-backend.log` ثم يُفحص (المهمة نجحت فعلًا في التشغيل الأول دون هذا التغيير وفشلت بعد إعادة تشغيل بسبب الأداة نفسها).
 - أسرار: لا يظهر أي اعتماد حقيقي في الملف؛ `NEXUS_TEST_POSTGRES_URL` يبقى في البيئة فقط، ورسائل التخطي والوثائق تستخدم صيغة `<user>:<password>` مكانية.
 
 ### الخطوة التالية

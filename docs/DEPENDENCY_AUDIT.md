@@ -134,7 +134,7 @@ npm install vitest@^5.1.2 vite@^8.4.0 @vitejs/plugin-react@^6.3.0 react-router-d
 
 ### 5أ.2 ما يفحصه وكيف
 
-`tests/test_postgres_parity.py` يقرأ `NEXUS_TEST_POSTGRES_URL` (مثال: `postgresql://user:password@127.0.0.1:5432/postgres`). عند غيابه **يُتخطّى كل فحص PostgreSQL بسبب صريح مُسجَّل** (`NEXUS_TEST_POSTGRES_URL is not set ... recorded skip, not a pass`) — ولا يُنتج نتيجة مزيفة. ويُتخطّى كذلك عند غياب سائق `asyncpg`، أو عند تعيين المتغيّر إلى خادم غير قابل للوصول (`no PostgreSQL server is reachable ... recorded skip, not a pass`) كي لا تُقرأ بيئة بلا خادم كفشل تكافؤ. عند توفّر خادم قابل للوصول:
+`tests/test_postgres_parity.py` يقرأ `NEXUS_TEST_POSTGRES_URL` (مثال: `postgresql://user:password@127.0.0.1:5432/postgres`). عند غيابه **يُتخطّى كل فحص PostgreSQL بسبب صريح مُسجَّل** (`NEXUS_TEST_POSTGRES_URL is not set ... recorded skip, not a pass`) — ولا يُنتج نتيجة مزيفة. ويُتخطّى كذلك عند غياب سائق `asyncpg`، أو عند تعيين المتغيّر إلى خادم غير قابل للوصول (`no PostgreSQL server is usable ... recorded skip, not a pass`) كي لا تُقرأ بيئة بلا خادم كفشل تكافؤ. عند توفّر خادم قابل للوصول:
 
 1. يُنشئ قاعدة بيانات عابرة باسم عشوائي `nexus_parity_<hex>` على نفس الخادم (لا يلمس مخطط/بيانات قاعدة الـ URL نفسها) ويُسقطها في النهاية، مع `DROP DATABASE ... WITH (FORCE)` على PostgreSQL 13+ وحذف آمن عند مقاطعة التشغيل.
 2. ينفّذ `alembic upgrade head` ثم `downgrade base` ثم `upgrade head` على PostgreSQL (عبر `NEXUS_DATABASE_URL` كما في `backend/alembic/env.py`) و`upgrade head` على قاعدة SQLite مؤقتة (`tempfile`).
@@ -154,7 +154,7 @@ npm install vitest@^5.1.2 vite@^8.4.0 @vitejs/plugin-react@^6.3.0 react-router-d
 | فرق DDL الوحيد المسموح | فهارس PostgreSQL الضمنية: `organizations_slug_key`، `users_email_key`، `auth_sessions_token_hash_key`، `browser_devices_credential_hash_key`، `uq_org_member_org_user`، `uq_adapter_org_provider_ver`، `uq_agent_version_num`، `uq_events_run_sequence`، `uq_tool_def_org_slug` (تُنشئ SQLite قيدًا لا فهرسًا) |
 | دورة ORM على PostgreSQL | ✅ `server_default` و`sa.JSON` وUNIQUE و`ON DELETE CASCADE` |
 | `pytest tests/test_postgres_parity.py` بلا `NEXUS_TEST_POSTGRES_URL` | ✅ `6 passed, 8 skipped` — الستة الثابتة (وجود الهجرة، صراحة التخطي، رفض URL غير PostgreSQL، خادم غير قابل للوصول، ربط البوابة، مطابقة الوثائق) تمر، والثمانية التي تحتاج خادمًا تُتخطّى بسببه المُسجَّل (لا نتيجة مزيفة) |
-| `pytest tests/test_postgres_parity.py` مع `NEXUS_TEST_POSTGRES_URL` | ✅ `14 passed` في 3.08s (0 skipped) |
+| `pytest tests/test_postgres_parity.py` مع `NEXUS_TEST_POSTGRES_URL` | ✅ `14 passed` في 2.92s (0 skipped) |
 
 ### 5أ.4 ما لا يثبته هذا الفحص (حدود صريحة)
 
