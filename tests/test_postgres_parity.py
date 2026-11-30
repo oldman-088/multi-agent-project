@@ -122,23 +122,31 @@ def _postgres_url() -> str:
         )
     if asyncpg is None:
         pytest.skip(SKIP_REASON_NO_DRIVER)
-    # A URL that points at nothing must not read as a parity failure: probe the server
-    # once and skip with the driver's own message when it is unreachable (CI without the
-    # service container, a stopped local server, a wrong port...).
-    try:
-        asyncio.run(_probe_server(url))
-    except BaseException as error:  # noqa: BLE001 - never let the probe fail the run
-        pytest.skip(
-            f"{URL_ENV_VAR} is set but no PostgreSQL server is usable at it: "
-            f"{type(error).__name__}: {error} (recorded skip, not a pass)."
-        )
     return url
 
 
-async def _probe_server(url: str) -> None:
-    """Open and close one connection so an unreachable server is a skip, not a failure."""
-    connection = await _admin_connection(url)
-    await connection.close()
+def _unusable_server(url: str) -> str | None:
+    """Return a recorded-skip reason when the server at ``url`` cannot be used.
+
+    A URL that points at nothing must not read as a parity failure (CI without the
+    service container, a stopped local server, a wrong port; or, on a hosted runner,
+    a service that accepts TCP but refuses the pinned credential). The fixtures consume
+    this reason through ``pytest.skip`` before they create their own connections, so an
+    unusable server is reported as a skip, never as a schema regression.
+    """
+
+    async def _probe() -> str | None:
+        try:
+            connection = await _admin_connection(url)
+        except Exception as error:  # noqa: BLE001 - the message IS the deliverable here
+            return (
+                f"{URL_ENV_VAR} is set but no PostgreSQL server is usable at it: "
+                f"{type(error).__name__}: {error} (recorded skip, not a pass)."
+            )
+        await connection.close()
+        return None
+
+    return asyncio.run(_probe())
 
 
 def _make_engine(url: str) -> AsyncEngine:
@@ -485,6 +493,9 @@ def postgres_scratch_url() -> Iterator[str]:
     """A fresh, empty PostgreSQL database that the whole module is free to destroy."""
     admin_url = _postgres_url()
     _quiet_sqlalchemy_logging()
+    reason = _unusable_server(admin_url)
+    if reason is not None:
+        pytest.skip(reason)
     scratch_url = asyncio.run(_create_scratch_database(admin_url))
     try:
         yield scratch_url
@@ -912,16 +923,16 @@ def test_a_non_postgres_url_is_skipped_instead_of_misreported(
 def test_an_unreachable_server_is_skipped_instead_of_failing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A configured but dead server skips with the driver message, so CI stays honest.
+    """A configured but dead server yields a recorded-skip reason, so CI stays honest.
 
     Without this guard an environment that sets the variable (for example a CI service
     container that did not start) turns a missing server into a red "parity" failure,
-    which reads as if the schema were broken.
+    which reads as if the schema were broken. The fixtures consume this reason through
+    ``pytest.skip``; the guard itself only reports it.
     """
     monkeypatch.setenv(URL_ENV_VAR, "postgresql://parity:not-a-real-password@127.0.0.1:1/postgres")
-    with pytest.raises(pytest.skip.Exception) as skip:
-        _postgres_url()
-    message = str(skip.value)
+    message = _unusable_server(_postgres_url())
+    assert message is not None, "an unreachable server must produce a recorded-skip reason"
     assert "no PostgreSQL server is usable" in message, message
     assert "recorded skip" in message
 
