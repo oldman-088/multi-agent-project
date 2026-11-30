@@ -25,7 +25,7 @@ from backend.app.api import (
 )
 from backend.app.api.deps import SESSION_COOKIE_NAME, ApiErrorException, authenticate_raw_token
 from backend.app.api.routes.events import events_router
-from backend.app.core.config import Settings, get_settings
+from backend.app.core.config import Settings, assert_production_secrets, get_settings
 from backend.app.core.db import get_db_session, get_session_factory, init_schema
 from backend.app.events.bus import event_bus
 from backend.app.runtimes.native_react import is_emergency_stop_engaged
@@ -69,6 +69,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = settings
     application.state.conformance_mode = bool(settings is not None and settings.env == "test")
+
+    # Startup barrier: refuse to run production with development-default secrets.
+    # When no settings are injected we still validate the ambient environment so a
+    # production process booted with dev-default secrets fails fast, but the
+    # discarded ambient settings must not override `conformance_mode` above.
+    effective_settings = settings if settings is not None else get_settings()
+    assert_production_secrets(effective_settings)
 
     @application.exception_handler(HTTPException)
     async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:

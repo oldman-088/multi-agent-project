@@ -88,7 +88,7 @@ if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
   # `"$PYTHON" -m pytest` (not a bare `pytest`) so a venv without console scripts or a
   # host interpreter still runs the gate; `backend/app/orchestrator/qa.py` normalises
   # both forms when it mirrors these targets for the QA wrapper.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py -q
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + production guards)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_production_guards.py -q
 fi
 
 echo "CHECK PASSED"
