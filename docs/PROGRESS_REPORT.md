@@ -259,7 +259,7 @@
 | بوابات الوثائق | `node tests/ci/check-ci-workflow.mjs`؛ `check-delivery-docs.mjs`؛ `check-required-docs.mjs` | **32 / 60 / 36** فحصًا، صفر إخفاق (قياس عند رأس القياس؛ هذا الطلب نفسه يضيف بوابتين فترتفع الأولى إلى 34 — راجع §12.1) |
 | تدقيق الاعتماديات | `npm audit` | 8 ثغرات (5 moderate، 1 high، 2 critical) — **لم تُعالَج**؛ مذكورة في `docs/DEVELOPMENT_LOG.md` و`docs/security/REVIEW.md` |
 | E2E في CI | `gh run view 46238044786 --json jobs` (push إلى `main` عند رأس القياس) | 4/4 وظائف `success`؛ وظيفة `E2E (local frontend + backend)` نفّذت فعلًا خطوة `Install Playwright browsers` و`Start the local stack and run E2E` بـ `success` (أي لم تُتخطَّ) |
-| عدد رحلات E2E | ملف `tests/e2e/spec_journeys.spec.ts`: 9 اختبارات معلنة × مشروعان (`chromium`، `mobile-chrome`) | 18 تشغيلًا — مطابق لسجل `docs/DEVELOPMENT_LOG.md`: «E2E أبلغ **18 passed**» |
+| عدد رحلات E2E | `tests/e2e/spec_journeys.spec.ts` (9) + `tests/e2e/spec_{chat,agents,connections,runs}_journey.spec.ts` (9) = **18 اختبارًا معلنًا** × مشروعان (`chromium`، `mobile-chrome`) | **`80 passed` في CI** (تشغيل `46493415219`، مهمة `E2E (local frontend + backend)`): الرحلات الـ18 عبر المشروعين، صفر إخفاق |
 | E2E محليًا | `npx playwright test` | **لم يُشغَّل**: لا نواة متصفح في البيئة. لا يُدَّعى بها كنتيجة محلية |
 
 **ملاحظة تدقيق:** سِجلّات CI الخام غير قابلة للتنزيل من بيئة العمل (مضيف السجلات خارج الشبكة المسموح)، لذا عدد الرحلات في CI مأخوذ من سجل الجلسة المكتوب ومن نجاح خطوة التشغيل نفسها، لا من قراءة مخرَج `playwright` عند رأس القياس.
@@ -378,7 +378,13 @@ ci_jobs_green=4
 | `tests/acceptance/test_full_flow.py` | #21 |
 | `tests/test_spec_conformance.py` | #10 |
 | `tests/e2e/spec_journeys.spec.ts` | #12 |
-| `scripts/check.sh` | #21 |
+| `tests/e2e/spec_chat_journey.spec.ts` | AATM-5b8d7a5f (الرحلة 9) |
+| `tests/e2e/spec_agents_journey.spec.ts` | AATM-5b8d7a5f (الرحلة 10) |
+| `tests/e2e/spec_connections_journey.spec.ts` | AATM-5b8d7a5f (الرحلة 11) |
+| `tests/e2e/spec_runs_journey.spec.ts` | AATM-5b8d7a5f (الرحلة 12) |
+| `tests/e2e/support/journeys.ts` | AATM-5b8d7a5f (مكتبة مساعدات الرحلات) |
+| `tests/test_e2e_journey_contract.py` | AATM-5b8d7a5f (بوابة عقد ثابتة) |
+| `scripts/check.sh` | #21 (وحُدِّث في AATM-5b8d7a5f بإضافة بوابة عقد الرحلات) |
 | `.github/workflows/ci.yml` | #12 (وحُدِّث في #20/#21/#22) |
 | `docs/SPEC.md` | المواصفة المرجعية |
 | `docs/ACCEPTANCE.md` | #21 |
@@ -444,4 +450,4 @@ ci_jobs_green=4
 | 27، 25، 1، 1، 94% | عدّ صفوف `docs/ACCEPTANCE.md` §2 (19) + §3 (8) وحالاتها | §5 |
 | 8، 0، 5، 2، 1، 31% | تقييم DoD الثماني في `docs/SPEC.md` §6 بالأدلة | §6 |
 | 99، 1، 25، 32، 60، 36، 4 | تشغيل البوابات في هذه الجلسة (§8) ومطابقتها بـ `docs/ACCEPTANCE.md` §5 و`docs/DEVELOPMENT_LOG.md` | §8 |
-| 18 | 9 رحلات × مشروعَي Playwright، وسجل CI المكتوب | `tests/e2e/spec_journeys.spec.ts`، `playwright.config.ts`، `docs/DEVELOPMENT_LOG.md` |
+| 80 | 18 اختبارًا × مشروعَي Playwright كما أبلغ عنها تشغيل CI `46493415219` | `tests/e2e/spec_journeys.spec.ts`، `tests/e2e/spec_*_journey.spec.ts`، `playwright.config.ts`، `docs/DEVELOPMENT_LOG.md` |
