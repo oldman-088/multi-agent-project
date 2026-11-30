@@ -107,7 +107,11 @@ if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
   # single-step `downgrade -1`, against a throwaway SQLite database, asserting
   # the schema state at every stage. The PostgreSQL half of the cycle runs in
   # `tests/test_postgres_parity.py` when NEXUS_TEST_POSTGRES_URL is set.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity + deployment upgrade/rollback)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_deployment_upgrade_rollback.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py -q
+  #
+  # `tests/test_e2e_journey_contract.py` is the always-run contract gate for the
+  # browser journeys in `tests/e2e/` (they themselves only run in the CI `e2e`
+  # job): it pins their endpoints to the documented API and their wiring to CI.
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity + deployment upgrade/rollback + E2E journey contract)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_deployment_upgrade_rollback.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py tests/test_e2e_journey_contract.py -q
 fi
 
 echo "CHECK PASSED"

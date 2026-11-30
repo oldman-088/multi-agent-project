@@ -364,3 +364,45 @@
 ### الخطوة التالية
 
 دفع الفرع `arena/10d1b380-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-de3c75f2-24b5-405e-96b7-19d5e322aa40]`؛ لا يُدمج من هنا. بعد أول تشغيل لمهمة `a11y` في CI: راجع أثر `a11y-rtl-screenshots` وأي انحراف تخطيط، ثم قرّر إن كان يحتاج تحديث لقطة صريحًا بـ `npm run screenshots`.
+## جلسة 2026-11-30 — AATM-5b8d7a5f-b55c-451d-9367-7bf7d3f6eb76 (توسيع رحلات E2E الشاملة)
+
+### البيئة
+
+- النظام: Linux x86_64 (`e2b.local`)؛ Python `3.11.2` داخل `.venv` محلي؛ Node.js `v22.22.3`؛ Git `2.39.5`.
+- الفرع: `arena/07482d9b-multi-agent-project`، أساسه `7e7d13a9748b035d66a5b961bb64e234e175c7d6` على `main`.
+- **التحقق المسبق للفرع الأساسي فشل:** الطلب يفرض HEAD = `e90f2efa618e575698ccb1195f7049da2a60a976`، والفعلي `origin/main` = `7e7d13a9748b035d66a5b961bb64e234e175c7d6`. أُبلغ AATM ولم يُفتح فرع عمل ولا PR. العمل أدناه مُنجَز على فرع الجلسة الحالي فقط، غير مدفوع، بانتظار قرار AATM بشأن الـ SHA.
+
+### العمل والقرارات
+
+- أُضيفت أربع ملفات رحلات جديدة في `tests/e2e/` (9 اختبارات) فوق `spec_journeys.spec.ts` القائم (9 اختبارات)، تشترك كلها في مكتبة مساعدات واحدة `tests/e2e/support/journeys.ts`:
+  - `spec_chat_journey.spec.ts` (الرحلة 9): دورة دردشة كاملة على المزوّد المحلي — إرسال عبر نموذج الواجهة فعليًا (`POST` من المتصفح نفسه) والتقاط جسم `201`، الرد المحفوظ، البقاء بعد إعادة التحميل، بطاقة موافقة أداة `workspace_note` تُعتمد من الواجهة، ظهور نتيجة الأداة في المحادثة، خط زمني رتيب وقابل لإعادة التشغيل بمؤشر `after_sequence` الحصري، ثم نفس المحادثة بالعربية (RTL) والإنجليزية (LTR)، وضابط Q5: زائر بلا جلسة لا يرى النص.
+  - `spec_agents_journey.spec.ts` (الرحلة 10): إنشاء وكيل من Agent Studio في الواجهة، `PATCH` يُنشئ نسخة v2 غير قابلة للتعديل (v1 يحتفظ بالهدف القديم)، تشغيل يسجّل `agent_version_id` للنسخة v2 على المزوّد المحلي، حذف من الواجهة ثم `404` على كل مسار قراءة، والمساعد المبذور يبقى سليمًا.
+  - `spec_connections_journey.spec.ts` (الرحلة 11): مصفوفة القدرات والصحة للاتصال المحلي، معالج الاقتران عبر الواجهة (`pair/start` → رمز → `pair/complete` → صف `READY`)، رفض إعادة استخدام الرمز، بوابة إقرار شروط المزوّد، إنشاء اتصال `browser_session` حقيقي، الإبطال من الواجهة وبقاؤه بعد إعادة التحميل، ثم تشغيل وكيل عبر جلسة المتصفح يpark على جدار التحقق البشري ويستأنف إلى `completed`.
+  - `spec_runs_journey.spec.ts` (الرحلة 12): مطابقة الخط الزمني في الواجهة لِـ REST حدثًا بحدث، ترتيب `GET /api/runs` من الأحدث، `POST /api/runs/{id}/cancel` يُنشئ `run.cancelled`، ثم مفتاح الإيقاف العام يلغي تشغيلًا متوقفًا على جدار التحقق (`423 emergency_stop_engaged` بعده)، وصفحة `/api/health`، وإزالة الإيقاف من زر الواجهة، وعودة التشغيل الطبيعي.
+- كل المسارات المستدعاة موجودة في OpenAPI وفي `API_ENDPOINTS` في `frontend/src/api/client.ts` وفي جدول `docs/API.md`؛ لا يوجد host مطلق في أي ملف رحلة (تُقرأ `API_BASE_URL` / `PLAYWRIGHT_BASE_URL` فقط من مكتبة المساعدات).
+- `tests/test_e2e_journey_contract.py` (30 فحصًا ثابتًا) يمنع الانحراف: يطابق مسارات الرحلات مع OpenAPI ومع عميل الواجهة ومع جدول التوثيق، ويمرّر قواعد Q5/المصادقة، ويتحقق أن وظيفة CI `e2e` تُثبّت الاعتماديات وتشغّل `npx playwright test` ثم فحوص `axe`، وأن الرحلات 9–12 معرَّفة في تعليقات العناوين. أُضيف إلى سطر pytest الوحيد في `scripts/check.sh` وإلى `tests/orchestrator/test_qa.py`.
+- **أخطاء في اختبارات الرحلات كُشفت وأُصلحت قبل الاعتماد (لا تغيير في كود المنتج):** (1) `GET /api/conversations/{id}/messages` لا يعيد `run_id` — الرابط يُقرأ من جسم `201` لطلب الإرسال الذي يرصده Playwright؛ (2) `GET /api/connections/browser/devices` لا يعرض `connection_id` — يُتحقق بدلًا من ذلك أن الاقتران ينشئ اتصال `browser_session` واحدًا عبر `GET /api/connections`؛ (3) وكيل بلا `connection_id` يُحلّ إلى **أحدث** اتصال مُفعَّل، فيمكن أن يُلتقط جلسة متصفح؛ لذلك تُثبَّت وكلاء التشغيل على المزوّد المحلي صراحة؛ (4) مفتاح الإيقاف في مشروع Playwright واحد كان سيوقف تشغيلات المشروع الآخر — صار الاختبار ينظّف الحالة قبل الاختبار وبعده؛ (5) ترتيب «الأحدث أولًا» كان يعتمد على `runs[0]` — صار يتحقق من موضع التشغيل المُنشأ ومن عدم تقدّمه بتشغيل أقدم.
+
+### الاختبارات والنتائج (أوامر نُفِّذت فعلًا)
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `.venv/bin/python -m pytest tests/test_e2e_journey_contract.py -q` | **30 passed** |
+| `.venv/bin/python -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py tests/test_e2e_journey_contract.py` | **544 passed, 10 skipped, 4 xfailed** |
+| `.venv/bin/python -m ruff check orchestrator backend integrations tests` و`ruff format --check …` | All checks passed؛ 90 ملفًا منسّقًا |
+| `.venv/bin/python -m mypy orchestrator backend integrations` | Success: no issues found in 60 source files |
+| `npx tsc --noEmit -p tsconfig.json` | بلا أخطاء |
+| `node tests/ci/check-progress-report.mjs` / `check-delivery-docs.mjs` / `check-required-docs.mjs` / `check-ci-workflow.mjs` | 107 / 54 / 36 / 34 فحصًا ناجحًا، 0 فشل |
+| إعادة تشغيل منطق الرحلات على `uvicorn` حقيقي + SQLite WAL عبر سكربت API (`/tmp/replay_journeys.py`) | **مرّتان متتاليتان** بكل تأكيدات الرحلات 9–12، صفر إخفاق (هذا يحاكي مشروعَي Playwright، وليس بديلًا عن المتصفح) |
+| `npx playwright test` | **لم يُشغَّل**: لا نواة Chromium في هذه البيئة (CDN محجوب، وحزم بديلة تفتقد `libnss3` ≥ 3.30). دليل المتصفح يأتي من وظيفة CI `e2e` فقط |
+
+### المشكلات والقيود المعروفة
+
+- الرحلات الجديدة **لم تُنفَّذ في متصفح فعلي** في هذه البيئة؛ الدليل الوحيد المتاح هو وظيفة CI `e2e`. لذلك لا يُدَّعى أي نتيجة محلية للرحلات.
+- عدد تشغيلات E2E عند هذا الرأس = 18 اختبارًا × مشروعان = **36 تشغيلًا**، بينما آخر قياس CI مسجَّل هو **18 passed** قبل هذه الإضافة؛ الوثائق تقول ذلك صراحة ولا تنسب نتيجة غير مُقاسة.
+- `GET /api/connections/browser/devices` لا يعيد `connection_id` الذي يعيده `pair/complete` (عدم تناسق قائم في العقد بين المسارين). لم يُلمس كود المنتج في هذه المهمة؛ الرحلات لا تعتمد على هذا الحقل.
+- وكيل بلا `connection_id` يُحلّ إلى أحدث اتصال مُفعَّل للمؤسسة، فإن اقترن جهاز متصفح لاحقًا تغيّر وجهة التشغيل. الرحلات تُثبّت `connection_id` صراحة لتفادي ذلك.
+
+### الخطوة التالية
+
+- بانتظار قرار AATM بشأن تعارض SHA الأساس (`e90f2efa…` مقابل `7e7d13a9…`) قبل إنشاء فرع العمل والدفع وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-5b8d7a5f-b55c-451d-9367-7bf7d3f6eb76]`.

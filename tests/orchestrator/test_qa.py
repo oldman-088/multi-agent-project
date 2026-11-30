@@ -196,6 +196,10 @@ class TestDefaultChecks:
             # schema parity (docs/SPEC.md §4.2; skips with a recorded reason when
             # NEXUS_TEST_POSTGRES_URL is absent).
             "tests/test_postgres_parity.py",
+            # The comprehensive E2E usage journeys (tests/e2e/) are executed by the
+            # CI `e2e` job; this module is the always-run contract gate that keeps
+            # their endpoints, hosts and CI wiring honest.
+            "tests/test_e2e_journey_contract.py",
         }
         assert tests[-1] == "-q"
 
