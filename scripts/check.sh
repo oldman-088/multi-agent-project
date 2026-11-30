@@ -111,7 +111,15 @@ if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
   # `tests/test_e2e_journey_contract.py` is the always-run contract gate for the
   # browser journeys in `tests/e2e/` (they themselves only run in the CI `e2e`
   # job): it pins their endpoints to the documented API and their wiring to CI.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity + deployment upgrade/rollback + E2E journey contract)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_deployment_upgrade_rollback.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py tests/test_e2e_journey_contract.py -q
+  # `tests/test_postgres_deployment.py` verifies the production deployment path
+  # on a real PostgreSQL server (docs/DEPLOYMENT.md §5.4/§5.5, docs/RUNBOOK.md
+  # §7.4/§7.5): the `pg_dump -Fc` / `pg_restore` backup/restore cycle with real
+  # data, `alembic upgrade head` on a restored database that already holds rows,
+  # and the backend answering `GET /api/health` over a real TLS handshake. The
+  # PostgreSQL half needs `NEXUS_TEST_POSTGRES_URL` (and the pg_dump/pg_restore
+  # binaries for the backup/restore tests); without them those tests SKIP with
+  # a recorded reason, while the TLS tests always execute.
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity + deployment upgrade/rollback + PostgreSQL deployment (backup/restore + upgrade + TLS) + E2E journey contract)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_deployment_upgrade_rollback.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py tests/test_postgres_deployment.py tests/test_e2e_journey_contract.py -q
 fi
 
 echo "CHECK PASSED"

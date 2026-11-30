@@ -196,6 +196,10 @@ class TestDefaultChecks:
             # schema parity (docs/SPEC.md §4.2; skips with a recorded reason when
             # NEXUS_TEST_POSTGRES_URL is absent).
             "tests/test_postgres_parity.py",
+            # Real PostgreSQL deployment path (docs/DEPLOYMENT.md §5.4/§5.5):
+            # pg_dump/pg_restore backup/restore with real data, upgrade of a
+            # populated database, and the backend answering over TLS.
+            "tests/test_postgres_deployment.py",
             # The comprehensive E2E usage journeys (tests/e2e/) are executed by the
             # CI `e2e` job; this module is the always-run contract gate that keeps
             # their endpoints, hosts and CI wiring honest.
