@@ -186,6 +186,10 @@ class TestDefaultChecks:
             # Tri-locale coverage, RTL correctness and accessibility conformance
             # (docs/SPEC.md §8.2 / §9).
             "tests/test_i18n_accessibility.py",
+            # Alembic upgrade/downgrade cycle on PostgreSQL and the SQLite<->PostgreSQL
+            # schema parity (docs/SPEC.md §4.2; skips with a recorded reason when
+            # NEXUS_TEST_POSTGRES_URL is absent).
+            "tests/test_postgres_parity.py",
         }
         assert tests[-1] == "-q"
 

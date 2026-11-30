@@ -173,10 +173,31 @@ jobs:
 
   # The project check script (docs/SPEC.md §9): ruff + mypy + pytest + Alembic.
   # Runs once the backend slice that provides scripts/check.sh is present.
+  #
+  # The `services: postgres` block backs `tests/test_postgres_parity.py`: the same
+  # `bash scripts/check.sh` gate runs the Alembic upgrade/downgrade/upgrade cycle on a
+  # real PostgreSQL 16 server and compares the resulting schema with the SQLite one and
+  # with the ORM metadata. `NEXUS_TEST_POSTGRES_URL` is pinned to the service container so
+  # the parity tests EXECUTE here; on any host without that variable they skip with a
+  # recorded reason instead of reporting a fake pass.
   check:
     name: Check script (quality gate)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexus
+          POSTGRES_PASSWORD: ci-only-runner-postgres-password-not-real
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexus"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -186,9 +207,14 @@ jobs:
         if: ${{ hashFiles('scripts/check.sh') != '' }}
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[test]"
+          pip install -e ".[test,postgres]"
       - name: Run the project check script
         if: ${{ hashFiles('scripts/check.sh') != '' }}
+        env:
+          # The throwaway credential above is a CI-runner-only value (the same one the
+          # `containers` job materialises); the parity check creates and drops its own
+          # scratch database so the schema it inspects is never shared state.
+          NEXUS_TEST_POSTGRES_URL: postgresql://nexus:ci-only-runner-postgres-password-not-real@127.0.0.1:5432/postgres
         run: bash scripts/check.sh
 
   # Named merge gate for the orchestration slice: runs the `run_qa_checks`

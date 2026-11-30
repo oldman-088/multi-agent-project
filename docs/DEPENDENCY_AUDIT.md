@@ -119,6 +119,50 @@ npm install vitest@^5.1.2 vite@^8.4.0 @vitejs/plugin-react@^6.3.0 react-router-d
 - لا توجد أعمال متبقية مطلوبة لإصلاح الثغرات الثمانية — الشجرة نظيفة حسب `npm audit`.
 - توصيات متابعة (خارج نطاق هذه المهمة): تشغيل `npm audit` كجزء من CI لمنع عودة الثغرات، ومراقبة تحديثات الإصدارات الرئيسية المستقبلية لـ Vite/Vitest/React Router.
 
+## 5أ. الاعتماديات الخاصة بفحص تكافؤ PostgreSQL — `AATM-bdc75989`
+
+### 5أ.1 الاعتماديات المستخدمة
+
+| الحزمة | المجموعة | الغرض في هذا الفحص | ملاحظات |
+|---|---|---|---|
+| `asyncpg` | `[project.optional-dependencies] postgres` (`pyproject.toml`) | سائق PostgreSQL غير المتزامن الذي يستخدمه SQLAlchemy و`backend/alembic/env.py` (بعد `normalize_async_database_url`) | **ليس** اعتمادًا أساسيًّا: تُثبَّته مهمة `check` في CI بـ `pip install -e ".[test,postgres]"`، وتُثبَّته مهمة `containers` داخل الصورة |
+| `pytest` / `pytest-asyncio` | `[test]` | تشغيل `tests/test_postgres_parity.py` داخل بوابة `scripts/check.sh` | موجودة سابقًا |
+| `alembic` | تبعية أساسية | تشغيل دورة `upgrade head → downgrade base → upgrade head` على الخادم | موجودة سابقًا |
+| `sqlalchemy[asyncio]` | تبعية أساسية | انعكاس المخطط (reflection) والمقارنة مع `Base.metadata` | موجودة سابقًا |
+
+لا تُضيف هذه المهمة أي اعتمادية إنتاج جديدة: `asyncpg` كان تعتمدية اختيارية مُعلنة سابقًا، وهذه أول بوابة CI تُثبّتها وتستخدمها.
+
+### 5أ.2 ما يفحصه وكيف
+
+`tests/test_postgres_parity.py` يقرأ `NEXUS_TEST_POSTGRES_URL` (مثال: `postgresql://user:password@127.0.0.1:5432/postgres`). عند غيابه **يُتخطّى كل فحص PostgreSQL بسبب صريح مُسجَّل** (`NEXUS_TEST_POSTGRES_URL is not set ... recorded skip, not a pass`) — ولا يُنتج نتيجة مزيفة. عند تعيينه:
+
+1. يُنشئ قاعدة بيانات عابرة باسم عشوائي `nexus_parity_<hex>` على نفس الخادم (لا يلمس مخطط/بيانات قاعدة الـ URL نفسها) ويُسقطها في النهاية، مع `DROP DATABASE ... WITH (FORCE)` على PostgreSQL 13+ وحذف آمن عند مقاطعة التشغيل.
+2. ينفّذ `alembic upgrade head` ثم `downgrade base` ثم `upgrade head` على PostgreSQL (عبر `NEXUS_DATABASE_URL` كما في `backend/alembic/env.py`) و`upgrade head` على قاعدة SQLite مؤقتة (`tempfile`).
+3. يقارن: تطابق الجداول/الأعمدة (النوع، عدم السماحية) والمفاتيح الأساسية مع `Base.metadata`، والجداول/الأعمدة/الفهارس/قيود UNIQUE/المفاتيح الأجنبية (`ON DELETE`) بين SQLite وPostgreSQL، ويُثبّت بالاسم الفرق الوحيد المسموح: فهارس PostgreSQL الضمنية لقيود UNIQUE غير المفهرسة صريحًا (`organizations_slug_key`، `browser_devices_credential_hash_key`، …).
+4. ينفّذ دورة ORM صغيرة: `server_default` (`autonomy_level=3`، `display_name=Owner`، `role=owner`)، عمود `sa.JSON`، انتهاك UNIQUE، و`ON DELETE CASCADE`.
+
+### 5أ.3 النتائج الفعلية (2026-11-30)
+
+| التحقق | النتيجة |
+|---|---|
+| الخادم | PostgreSQL **16.2** (خادم محلي عابر في جلسة التسليم؛ ليس خادم إنتاج) |
+| `alembic upgrade head` على PostgreSQL | ✅ نجح (`Running upgrade -> 0001_initial_schema`) وأنشأ 22 جدول تطبيق + `alembic_version` |
+| `alembic downgrade base` على PostgreSQL | ✅ نجح وأسقط **كل** جداول التطبيق وأبقى `alembic_version` |
+| `alembic upgrade head` ثانيًا | ✅ نجح |
+| مطابقة المخطط لِـ `Base.metadata` | ✅ 22/22 جدولًا؛ 0 فروق في النوع/عدم السماحية/المفاتيح الأساسية/الفهارس/قيود UNIQUE/المفاتيح الأجنبية |
+| تكافؤ SQLite ↔ PostgreSQL | ✅ 0 فروق في الجداول/الأعمدة/المفاتيح الأساسية/الفهارس غير الفريدة/قيود UNIQUE/المفاتيح الأجنبية و`ON DELETE` |
+| فرق DDL الوحيد المسموح | فهارس PostgreSQL الضمنية: `organizations_slug_key`، `users_email_key`، `auth_sessions_token_hash_key`، `browser_devices_credential_hash_key`، `uq_org_member_org_user`، `uq_adapter_org_provider_ver`، `uq_agent_version_num`، `uq_events_run_sequence`، `uq_tool_def_org_slug` (تُنشئ SQLite قيدًا لا فهرسًا) |
+| دورة ORM على PostgreSQL | ✅ `server_default` و`sa.JSON` وUNIQUE و`ON DELETE CASCADE` |
+| `pytest tests/test_postgres_parity.py` بلا `NEXUS_TEST_POSTGRES_URL` | ✅ `5 passed, 8 skipped` — الخمسة الثابتة (وجود الهجرة، صراحة التخطي، ربط البوابة، مطابقة الوثائق) تمر، والثمانية التي تحتاج خادمًا تُتخطّى بسببه المُسجَّل (لا نتيجة مزيفة) |
+| `pytest tests/test_postgres_parity.py` مع `NEXUS_TEST_POSTGRES_URL` | ✅ `13 passed` في 2.86s (0 skipped) |
+
+### 5أ.4 ما لا يثبته هذا الفحص (حدود صريحة)
+
+- لا يثبت نشرًا إنتاجيًّا على PostgreSQL: لا نسخ احتياطي/استعادة مُجرَّبان، ولا TLS، ولا ترقية نسخة الخادم، ولا حجم بيانات حقيقي.
+- لا يثبت ترقية قاعدة بيانات **تحتوي بيانات** من إصدار سابق (الهجرة الوحيدة الحالية `0001_initial_schema` تُنشئ المخطط من الصفر).
+- لا يغطي أي هجرة مستقبلية تلقائيًا: أي `versions/0002_*.py` جديدة يجب أن تمر بنفس الدورة، والفحص يقرأ سلسلة Alembic كاملة لذلك يغطيها عند إضافتها.
+- لا يقارن أنواع PostgreSQL الدقيقة بالأطوال (مثل `VARCHAR(64)`) بين اللهجتين؛ يقارن عائلة النوع، بينما يتحقق فحص المطابقة مع ORM من النوع الكامل على PostgreSQL.
+
 ## 6. الاعتمادات غير المباشرة (Transitive)
 
 الاعتمادات غير المباشرة تُدار بواسطة بيئة بايثون الافتراضية (`.venv`) و `pip` للخلفية، وبمدير حزم Node للواجهة الأمامية. لا تُدرج تفصيلياً هنا؛ تُثبّت تبعاً لـ `pyproject.toml` و `package.json` وتُقفل الإصدارات في بيئة النشر. بعد تدقيق الثغرات، تم إغلاق الإصدارات في `package-lock.json` المُعاد توليده على النسخ المصححة (`vitest@5.1.2`، `vite@8.4.0`، `react-router-dom@7.18.7`، `@vitejs/plugin-react@6.3.0`).
