@@ -266,11 +266,22 @@ jobs:
           # reason, not a data one (observed failure: `ERROR: unrecognized
           # configuration parameter "transaction_timeout"`).
           if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client-16
+            if ! sudo apt-get update -o Acquire::Retries=3 || \
+               ! sudo apt-get install -y postgresql-client-16; then
+              # The distro archive may not carry the service's major on newer
+              # runner images; the PGDG archive always carries every major.
+              . /etc/os-release
+              curl -fsSL --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+                | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/pgdg.gpg
+              echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+                | sudo tee /etc/apt/sources.list.d/pgdg.list
+              sudo apt-get update -o Acquire::Retries=3
+              sudo apt-get install -y postgresql-client-16
+            fi
           fi
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
           /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
       - name: Run the project check script
         if: ${{ hashFiles('scripts/check.sh') != '' }}
         env:
