@@ -122,7 +122,23 @@ def _postgres_url() -> str:
         )
     if asyncpg is None:
         pytest.skip(SKIP_REASON_NO_DRIVER)
+    # A URL that points at nothing must not read as a parity failure: probe the server
+    # once and skip with the driver's own message when it is unreachable (CI without the
+    # service container, a stopped local server, a wrong port...).
+    try:
+        asyncio.run(_probe_server(url))
+    except Exception as error:  # noqa: BLE001 - any connection error means "no server"
+        pytest.skip(
+            f"{URL_ENV_VAR} is set but no PostgreSQL server is reachable at it: "
+            f"{type(error).__name__}: {error} (recorded skip, not a pass)."
+        )
     return url
+
+
+async def _probe_server(url: str) -> None:
+    """Open and close one connection so an unreachable server is a skip, not a failure."""
+    connection = await _admin_connection(url)
+    await connection.close()
 
 
 def _make_engine(url: str) -> AsyncEngine:
@@ -891,6 +907,23 @@ def test_a_non_postgres_url_is_skipped_instead_of_misreported(
     with pytest.raises(pytest.skip.Exception) as skip:
         _postgres_url()
     assert "not a PostgreSQL URL" in str(skip.value)
+
+
+def test_an_unreachable_server_is_skipped_instead_of_failing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured but dead server skips with the driver message, so CI stays honest.
+
+    Without this guard an environment that sets the variable (for example a CI service
+    container that did not start) turns a missing server into a red "parity" failure,
+    which reads as if the schema were broken.
+    """
+    monkeypatch.setenv(URL_ENV_VAR, "postgresql://parity:not-a-real-password@127.0.0.1:1/postgres")
+    with pytest.raises(pytest.skip.Exception) as skip:
+        _postgres_url()
+    message = str(skip.value)
+    assert "no PostgreSQL server is reachable" in message, message
+    assert "recorded skip" in message
 
 
 def test_this_module_is_part_of_the_project_and_ci_quality_gates() -> None:

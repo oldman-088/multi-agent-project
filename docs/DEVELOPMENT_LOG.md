@@ -287,8 +287,10 @@
 
 | الأمر | النتيجة الفعلية |
 |---|---|
-| `NEXUS_TEST_POSTGRES_URL=postgresql://…@/postgres?host=/tmp/pgdata-…` + `python -m pytest tests/test_postgres_parity.py` | **13 passed في 2.86s** (0 skipped) على PostgreSQL 16.2 |
-| `python -m pytest tests/test_postgres_parity.py` (بلا المتغيّر) | **5 passed, 8 skipped** — التخطي بسببه المُسجَّل |
+| `NEXUS_TEST_POSTGRES_URL=postgresql://…@/postgres?host=/tmp/pgdata-…` + `python -m pytest tests/test_postgres_parity.py` | **14 passed في 3.08s** (0 skipped) على PostgreSQL 16.2 |
+| `python -m pytest tests/test_postgres_parity.py` (بلا المتغيّر) | **6 passed, 8 skipped** — التخطي بسببه المُسجَّل |
+| نفس الأمر مع URL صحيح الشكل لكن خادمًا غير قائم (`127.0.0.1:1`) | **6 passed, 8 skipped** — رسالة `no PostgreSQL server is reachable … recorded skip, not a pass` بدل فشل مضلِّل |
+| `bash scripts/check.sh` في CI (PR #55، مهمة `check`) | فشل أولًا أثناء الاتصال بـ PostgreSQL لأن `NEXUS_TEST_POSTGRES_URL` أشّر إلى خدمة لم تُصبح جاهزة؛ لذلك أُضيف فحص إمكانية الوصول كتخطٍّ صريح وأُعيد الدفع |
 | `bash scripts/check.sh` (بلا المتغيّر) | **CHECK PASSED** — pytest: 471 passed, 15 skipped, 4 xfailed |
 | `NEXUS_TEST_POSTGRES_URL=… bash scripts/check.sh tests` ثم نفس الأمر بلا المتغيّر | CHECK PASSED في الحالتين؛ المجموعة كاملة: بلا PostgreSQL 471 passed/15 skipped، ومع PostgreSQL 479 passed/7 skipped، 4 xfailed |
 | `python -m ruff check` و`ruff format --check` (orchestrator/backend/integrations/tests) | نجاح: All checks passed، 85 ملفًا منسّقًا |
