@@ -179,6 +179,10 @@ class TestDefaultChecks:
             "tests/test_spec_conformance.py",
             "tests/test_spec_compliance.py",
             "tests/test_deployment_config.py",
+            # Executes the documented deployment upgrade/rollback path
+            # (upgrade head → downgrade base → upgrade head + downgrade -1)
+            # against a throwaway SQLite database (docs/DEPLOYMENT.md §5.5).
+            "tests/test_deployment_upgrade_rollback.py",
             "tests/test_browser_bridge_app.py",
             # SPEC §6 Phase 1.3: the userscript ↔ bridge contract suite added with
             # the userscript integration (AATM-7ab57eb7).
