@@ -349,10 +349,14 @@
 | `/tmp/venv/bin/python -m ruff check` و`ruff format --check` على `tests/test_i18n_accessibility.py` | نجاح (`All checks passed!`، صيغة مطابقة) |
 | `npx vitest run` قبل أي تعديل (خط الأساس) | 10 ملفات، 89 اختبارًا ناجحًا |
 | `npx playwright install chromium` | **فشل**: `ECONNRESET` / `Download failure` من `cdn.playwright.dev` — لا متصفح في هذه البيئة |
+| CI على رأس PR #62 (run `46471202490`) — **الدليل الحيّ للمتصفح** | **7/7 مهام `success`**: `Validate CI workflow` 12s، `TypeScript checks` 52s، `Check script` 2m1s، `QA checks` 23s، `E2E` 1m13s، `Containers` 55s، و**`Accessibility + RTL/LTR screenshots` 2m21s** |
+| خطوات مهمة `a11y` على ذلك الرأس (run `46471202490`، job `142033386140`) | `Install Node dependencies` → `Validate the RTL/LTR screenshot baseline inventory` → `Install Playwright Chromium` → `Run the axe and RTL/LTR screenshot suite` → `Upload the RTL/LTR captures and the accessibility report`: **كلها `success`** |
+| أثر `a11y-rtl-screenshots` | مرفوع بحجم 587,034 بايت (اللقطات الجديدة + تقرير Playwright) — قابلة للتنزيل من صفحة التشغيل |
 
 ### المشكلات والقيود المعروفة
 
-- **حزمة `tests/a11y/` لم تُشغّل محليًا** (لا Chromium): لم يُتحقَّق من أن اللقطات الملتزمة مطابقة بصريًا للرسم الحالي، ولا من results axe داخل المتصفح على هذا الرأس. ستُثبت في مهمة CI `a11y`.
+- **حزمة `tests/a11y/` لم تُشغّل محليًا** (لا Chromium في بيئة التسليم). لكنها **نُفِّذت ونجحت في CI** على رأس PR #62: مهمة `a11y` خضراء في 2m21s مع كل خطواتها، وأثر `a11y-rtl-screenshots` مرفوع. أي أن بوابة axe/RTL مثبتة على هذا الرأس من CI لا من الجلسة المحلية.
+- تنزيل أثر CI من بيئة التسليم محجوب (allowlist الشبكة لا يشمل `*.blob.core.windows.net`)، لذا راجع الأثر من صفحة التشغيل مباشرة؛ وجوده وحجمه (587 كيلوبايت) مؤكَّدان عبر API.
 - لا مقارنة بكسل (قرار مقصود أعلاه)؛ المقاس الوحيد المغطى `1280×800`.
 - `npm run build` لم يُشغّل في هذه الجلسة.
 - إذا أُضيفت شاشة جديدة إلى `MAIN_PAGES` فلن يمكن دفعها دون لقطتي `ar`/`en`، لأن مهمة `validate` تفشل — هذا مقصود.
