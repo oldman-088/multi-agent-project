@@ -14,6 +14,12 @@ def test_production_smoke_exercises_real_postgres_dump_and_restore() -> None:
     assert "INSERT INTO organizations" in script
     assert "SELECT count(*) FROM organizations WHERE id = '$marker'" in script
     assert '[[ "$restored" == "1" ]]' in script
+    assert (
+        'docker compose run --rm --no-deps -e NEXUS_DATABASE_URL="$restore_url" backend true'
+        in script
+    )
+    assert "SELECT version_num FROM alembic_version" in script
+    assert '[[ "$restored_after_migration" == "1" ]]' in script
 
 
 def test_production_smoke_checks_tls_to_real_health_endpoint() -> None:

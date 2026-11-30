@@ -30,6 +30,24 @@ restored="$(docker compose exec -T db psql -v ON_ERROR_STOP=1 -U nexus -d "$rest
 [[ "$restored" == "1" ]]
 echo ":: PostgreSQL custom-format dump/restore: restored seeded row in $restore_db"
 
+# Run the shipped backend entrypoint against the restored, populated database.
+# Its default behavior is `alembic upgrade head`; `true` replaces only the
+# long-running web server command. This proves the migration command completes
+# against the restored data and leaves the seeded record intact.
+backend_container="$(docker compose ps -q backend)"
+database_url="$(docker inspect "$backend_container" --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  | sed -n 's/^NEXUS_DATABASE_URL=//p')"
+[[ "$database_url" == */nexus ]]
+restore_url="${database_url%/nexus}/${restore_db}"
+docker compose run --rm --no-deps -e NEXUS_DATABASE_URL="$restore_url" backend true
+restored_after_migration="$(docker compose exec -T db psql -v ON_ERROR_STOP=1 -U nexus -d "$restore_db" -tA \
+  -c "SELECT count(*) FROM organizations WHERE id = '$marker'")"
+[[ "$restored_after_migration" == "1" ]]
+revision="$(docker compose exec -T db psql -v ON_ERROR_STOP=1 -U nexus -d "$restore_db" -tA \
+  -c 'SELECT version_num FROM alembic_version')"
+[[ "$revision" == "0001_initial_schema" ]]
+echo ":: Alembic upgrade head on populated restored database: revision $revision; seeded row retained"
+
 # Terminate TLS in an ephemeral Nginx proxy on the compose network and request
 # the real frontend->backend health route through it. The self-signed certificate
 # is test-only and never trusted or used outside this CI job.
