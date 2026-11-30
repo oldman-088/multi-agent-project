@@ -61,7 +61,7 @@ import sys
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -397,12 +397,28 @@ def _assert_real_data_present(database_url: str, data: dict[str, str]) -> None:
 
 
 def _run_pg_tool(arguments: list[str]) -> subprocess.CompletedProcess[str]:
-    """Run a PostgreSQL client tool and assert it succeeded."""
+    """Run a PostgreSQL client tool and assert it succeeded.
+
+    On failure the tool's own stderr leads the message (a hosted runner's
+    check annotation truncates long failure text, and the command echo is
+    noise), and the full stderr is re-emitted as a GitHub Actions error
+    annotation so the checks API keeps it verbatim.
+    """
     result = subprocess.run(arguments, capture_output=True, text=True, check=False)
-    assert result.returncode == 0, (
-        f"{arguments[0]} {' '.join(arguments[1:3])}... failed with exit code "
-        f"{result.returncode}\n--- stderr ---\n{result.stderr}\n--- stdout ---\n{result.stdout}"
-    )
+    if result.returncode != 0:
+        tool = Path(arguments[0]).name
+        detail = (result.stderr or "").strip() or (result.stdout or "").strip() or "(no output)"
+        if os.environ.get("GITHUB_ACTIONS"):
+            workflow_command = (
+                f"::error title={tool} failed (exit {result.returncode})::{detail[:4000]}"
+            )
+            print(workflow_command, flush=True)  # noqa: T201 - the checks API is the only
+            # place a hosted runner keeps full failure text; this is diagnostics, not output.
+        assert result.returncode == 0, (
+            f"{tool} (exit {result.returncode}) failed.\n"
+            f"--- stderr ---\n{detail}\n"
+            f"--- command ---\n{arguments[0]} {' '.join(arguments[1:])}"
+        )
     return result
 
 
@@ -508,8 +524,8 @@ def _self_signed_cert(tmp_path: Path) -> tuple[Path, Path]:
         .issuer_name(issuer)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.utcnow() - timedelta(days=1))
-        .not_valid_after(datetime.utcnow() + timedelta(days=1))
+        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=1))
         .add_extension(
             x509.SubjectAlternativeName(
                 [
