@@ -29,10 +29,15 @@
           <select id="failure-select" name="failure">
             <option value="">none</option>
             <option value="layout_change">layout change</option>
+            <option value="timeout">timeout</option>
+            <option value="error">error message</option>
             <option value="session_expired">session expired</option>
             <option value="rate_limited">rate limited</option>
             <option value="tool_limit">tool-call limit</option>
             <option value="manual_verification">manual verification</option>
+            <option value="captcha">captcha challenge</option>
+            <option value="login_wall">login wall</option>
+            <option value="terms_prompt">terms prompt</option>
             <option value="page_reload">page reload mid-stream</option>
           </select>
         </div>
@@ -62,6 +67,9 @@
       </div>
       <div class="captcha-challenge" id="captcha-challenge" hidden>
         <p>Security check: complete the challenge.</p>
+      </div>
+      <div class="terms-prompt" id="terms-prompt" hidden>
+        <p>Accept the provider terms to continue.</p>
       </div>
 
       <footer class="mock-composer">

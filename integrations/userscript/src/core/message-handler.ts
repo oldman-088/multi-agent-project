@@ -8,6 +8,7 @@
 
 import type { ProviderAdapter } from './adapter';
 import { loadAdapterFromBridgePayload, AdapterValidationError } from './adapter';
+import type { AgentCommandExecutor, AgentCommandOutcome } from './agent-commands';
 import type { BridgeClient } from './bridge-client';
 import { NexusError, asNexusError } from './errors';
 import type { Logger } from './logger';
@@ -24,6 +25,7 @@ export const OUTBOUND = {
   PAGE_STATE: 'PAGE_STATE',
   ADAPTER_BROKEN: 'ADAPTER_BROKEN',
   VERIFICATION_REQUIRED: 'VERIFICATION_REQUIRED',
+  AGENT_COMMAND_RESULT: 'AGENT_COMMAND_RESULT',
   HEARTBEAT: 'HEARTBEAT',
 } as const;
 
@@ -34,6 +36,8 @@ export interface MessageHandlerDeps {
   logger?: Logger;
   getAdapter: () => ProviderAdapter;
   setAdapter: (adapter: ProviderAdapter) => void;
+  /** Executes the agent-mode commands the bridge asks for (SPEC §6 Phase 1.3). */
+  commands?: AgentCommandExecutor;
   /** The live page state, sent before an errors frame so the bridge can badge it. */
   onVerificationRequired?: (reason: string) => void;
 }
@@ -63,12 +67,73 @@ export class MessageHandler {
       case 'ADAPTER':
         this.handleAdapter(frame);
         return true;
+      case 'AGENT_COMMAND':
+        this.handleAgentCommand(frame);
+        return true;
       case 'ERROR':
         this.deps.logger?.warn('bridge.error_frame', { code: frame.code, request_id: frame.request_id ?? null });
         return true;
       default:
         return false;
     }
+  }
+
+  /**
+   * Run an agent-mode command and answer it with exactly one result frame.
+   *
+   * The bridge is told about the outcome even when the command failed, so a
+   * command that never ran is visibly different from one that failed. A failure
+   * caused by a verification or login wall is also reported as
+   * `VERIFICATION_REQUIRED`, because that is the hard safety boundary: the page
+   * was not touched and the owner keeps control.
+   */
+  private handleAgentCommand(frame: {
+    command_id: string;
+    command: string;
+    arguments?: Record<string, string>;
+  }): void {
+    const executor = this.deps.commands;
+    if (!executor) {
+      this.sendAgentCommandResult(frame.command_id, frame.command, {
+        ok: false,
+        command: frame.command,
+        state: this.deps.pageState.report().state,
+        data: {},
+        error: { code: 'UNSUPPORTED_COMMAND', message: 'agent commands are not available' },
+      });
+      return;
+    }
+
+    const outcome = executor.execute(frame.command, frame.arguments ?? {}, frame.command_id);
+    if (outcome.error?.code === 'USER_ACTION_REQUIRED') {
+      this.reportVerificationRequired(outcome.error.message);
+    }
+    this.deps.logger?.info('bridge.agent_command', {
+      command_id: frame.command_id,
+      command: frame.command,
+      ok: outcome.ok,
+      state: outcome.state,
+      error_code: outcome.error?.code ?? null,
+    });
+    this.sendAgentCommandResult(frame.command_id, frame.command, outcome);
+  }
+
+  /** The single answer to an `AGENT_COMMAND` frame. */
+  private sendAgentCommandResult(
+    commandId: string,
+    command: string,
+    outcome: AgentCommandOutcome,
+  ): void {
+    this.deps.client.send(
+      outboundFrame(OUTBOUND.AGENT_COMMAND_RESULT, {
+        command_id: bounded(commandId, 128),
+        command: bounded(command, 64),
+        ok: outcome.ok,
+        state: outcome.state,
+        data: outcome.data,
+        error: outcome.error,
+      }),
+    );
   }
 
   private handleSendMessage(frame: {

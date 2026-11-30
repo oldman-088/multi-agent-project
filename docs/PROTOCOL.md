@@ -174,10 +174,47 @@
 | `RESPONSE` | `response` (الكائن الكامل في §6.2) | مرة واحدة فقط لكل طلب، من مدير الطلبات (`onResponse` هو المسار الوحيد للخادم). |
 | `ADAPTER_BROKEN` | `request_id`, `reason` (محدود، بلا مُنتقي ولا نص صفحة) | عند فشل `SELECTOR_NOT_FOUND` أو رفض دليل ورد من الجسر. |
 | `VERIFICATION_REQUIRED` | `request_id: null`, `reason` | عند `USER_ACTION_REQUIRED`: تعيد السيطرة للإنسان ولا تتفاعل مع التحقق. |
+| `AGENT_COMMAND_RESULT` | `command_id`, `command`, `ok`, `state`, `data`, `error` | ردًّا وحيدًا على كل إطار `AGENT_COMMAND` (§6.1.2). |
 
 الأخطاء المنمّطة الثمانية (`SELECTOR_NOT_FOUND`, `SEND_FAILED`, `GENERATION_TIMEOUT`, `SESSION_EXPIRED`, `RATE_LIMITED`, `USER_ACTION_REQUIRED`, `TOOL_CALL_LIMIT`, `UNCERTAIN_SUBMISSION`) تُنقل إمّا كـ `RESPONSE.error.code` أو كإطار `EVENT` بالحقل `code`. `UNCERTAIN_SUBMISSION` تُرسل مرة واحدة فقط ولا يُعاد الإرسال تلقائيًا أبدًا (`src/core/request-manager.ts`).
 
 `GET_ADAPTER` ليس إطارًا مُنفَّذًا في `integrations/browser_bridge/src/app.py` بعد: الجسر الحالي يتجاهل الإطارات غير المعروفة بردّ `ERROR {code: "UNSUPPORTED_FRAME"}`، لذلك يعمل المستخدم النص بالدليل المُضمَّن في الحزمة (المطابق لدليل الجسر `mock`) حتى يُضاف الإطار إلى الجسر.
+
+### 6.1.2 إطار أوامر وضع الوكيل (`AGENT_COMMAND`)
+
+الجسر يطلب من التبويب تنفيذ أمر من أوامر وضع الوكيل (§5) عبر إطار واحد:
+
+```json
+{
+  "protocol_version": "1.0",
+  "type": "AGENT_COMMAND",
+  "command_id": "<معرّف فريد للأمر>",
+  "command": "new_session | submit | keep_working | stop | read_last_reply | selector_test | select_repo | create_pr | close_feedback",
+  "arguments": { "repo": "<repo>", "prompt": "<نص>", "request_id": "<id>", "idempotency_key": "<key>" }
+}
+```
+
+`command_id` و`command` مطلوبان. قيم `arguments` نصوص فقط، كل قيمة محدودة الطول (`prompt` حتى 120{,}000 محرفًا، وبقية الوسائط حتى 2{,}000)، وأسماء الوسائط معرّفات snake_case فقط؛ أي إطار مخالف يُرفض دون لمس الصفحة (`src/security/schema.ts::validateCommandArguments`).
+
+الجواب إطار واحد لكل أمر:
+
+```json
+{
+  "protocol_version": "1.0",
+  "type": "AGENT_COMMAND_RESULT",
+  "command_id": "<معرّف فريد للأمر>",
+  "command": "keep_working",
+  "ok": true,
+  "state": "pr_ready",
+  "data": { "pr_url": "https://github.com/owner/repo/pull/1" },
+  "error": null
+}
+```
+
+عند الفشل يكون `ok`‏ `false` و`error`‏ `{ "code": "<رمز خطأ منمّط>", "message": "<تفصيل محدود>" }`. كل أمر يُنفَّذ عبر منتقيات دليل الموفّر وواجهة الصفحة المرئية فقط (`src/core/agent-commands.ts`): `keep_working` ينقر زرّ "متابعة"، و`create_pr` ينقر زرّ "إنشاء طلب سحب" ويعيد عنوان الطلب المنشور في الصفحة، و`select_repo` يختار المستودع من منتقي الصفحة، و`stop` ينقر زرّ الإيقاف ويُلغي الطلب الجاري مرة واحدة.
+
+الأوامر القراءة فقط (`read_last_reply`، `selector_test`) وزرّ `stop` مسموح بها أثناء `WAITING_FOR_USER`؛ وكل أمر آخر يُرفض بـ `USER_ACTION_REQUIRED` وتُرسل معه `VERIFICATION_REQUIRED`، فلا تتفاعل الصفحة مع شاشة تحقق أو تسجيل دخول أبدًا.
+
 
 ### 6.2 الجسر → الواجهة الخلفية (استجابة طبيعية)
 

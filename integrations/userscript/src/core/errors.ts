@@ -16,7 +16,10 @@ export type ErrorCode =
   // Not one of the eight operational codes: versions/handshakes are refused before
   // any page work happens, and the bridge closes the socket with 4425/4426 instead.
   | 'PROTOCOL_UNSUPPORTED'
-  | 'SCRIPT_TOO_OLD';
+  | 'SCRIPT_TOO_OLD'
+  // Also outside the eight: the bridge asked for something this provider cannot
+  // do (an agent-mode command against an adapter that declares no agent mode).
+  | 'UNSUPPORTED_COMMAND';
 
 export const ERROR_CODES: readonly ErrorCode[] = [
   'SELECTOR_NOT_FOUND',
@@ -40,6 +43,7 @@ const TERMINAL: readonly ErrorCode[] = [
   'UNCERTAIN_SUBMISSION',
   'PROTOCOL_UNSUPPORTED',
   'SCRIPT_TOO_OLD',
+  'UNSUPPORTED_COMMAND',
 ];
 
 export interface TypedErrorOptions {

@@ -349,6 +349,35 @@ export class RequestManager {
     return this.cancel(record.requestId, 'uncertain');
   }
 
+  /**
+   * Stop the in-flight generation through the provider's own stop control.
+   *
+   * The page is stopped first — so the provider stops working — and the request is
+   * then closed as `cancelled`. That closure is the only path that produces the
+   * terminal response, so a stopped request is still reported exactly once.
+   *
+   * Returns that response, or null when nothing was in flight.
+   */
+  stopActive(): NormalizedResponse | null {
+    const record = this.incomplete();
+    const stop = queryActive<HTMLElement>(this.adapter.selectors.stop, this.root);
+    if (stop) {
+      try {
+        stop.click();
+      } catch (cause) {
+        this.logger?.warn('request.stop_failed', {
+          detail: cause instanceof Error ? cause.message : String(cause),
+        });
+      }
+    }
+    if (!record) {
+      this.activeReader?.stop();
+      this.activeReader = null;
+      return null;
+    }
+    return this.cancel(record.requestId, 'cancelled');
+  }
+
   /** The request currently in flight, or null when nothing is outstanding. */
   incomplete(): RequestRecord | null {
     const record = this.activeRecord;

@@ -1,10 +1,14 @@
 # Declarative adapter for the mock provider page (SPEC §6 Phase 1.3 / docs/ADAPTERS.md).
 #
-# This file is the single source of truth for the userscript's default adapter.
+# This file is the single source of truth for the userscript's default adapter: it
+# is the document the bundle embeds and the one the script boots from, because the
+# bridge does not push an adapter frame today.
 # It is validated twice before it can ship:
 #   - Python: tests/test_userscript_bundle.py validates it with
-#     integrations/browser_bridge/adapters.py::validate_adapter_yaml (the bridge
-#     serves this same document at runtime);
+#     integrations/browser_bridge/adapters.py::validate_adapter_yaml and
+#     cross-checks it against the bridge's built-in mock adapter, so the two
+#     documents cannot drift apart on the fields the bridge reads (selectors,
+#     stop selectors, completion rules, origins);
 #   - TypeScript: integrations/userscript/tests/adapter.test.ts parses it with the
 #     userscript's own YAML subset parser and schema validator.
 # A provider redesign means editing this YAML, not rebuilding the script.
@@ -37,6 +41,11 @@ capabilities:
   # schema, so failure-state detection can ship with the adapter instead of being
   # hard-coded in the userscript. Each rule maps a CSS selector that is present in
   # the page to one of the eight SPEC §6 Phase 1.3 typed errors.
+  #
+  # Every rule below must be reachable from the mock provider: `mock.js` can show
+  # each of these states (see its FAILURE_MODES list), and the userscript test
+  # suite asserts that no rule is dead. A rule the provider cannot produce would
+  # be a rule no test can ever prove.
   failure_states:
     - selector: ".session-expired-banner"
       error: SESSION_EXPIRED
@@ -56,4 +65,10 @@ capabilities:
       page_state: needs_human
     - selector: ".login-wall"
       error: SESSION_EXPIRED
+      page_state: needs_human
+    # A terms prompt is the third stop screen the specification names next to the
+    # CAPTCHA and the login wall (SPEC §6 Phase 1.3). It is a hard boundary: the
+    # script reports USER_ACTION_REQUIRED and leaves the terms to the owner.
+    - selector: ".terms-prompt"
+      error: USER_ACTION_REQUIRED
       page_state: needs_human

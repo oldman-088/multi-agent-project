@@ -69,7 +69,20 @@ describe('adapter schema validation', () => {
     expect(adapter.version).toBe(1);
     expect(adapter.origins).toContain('http://mock.local');
     expect(adapter.capabilities.usage_reporting).toBe('unsupported');
-    expect(adapter.capabilities.failure_states).toHaveLength(7);
+    expect(adapter.capabilities.failure_states).toHaveLength(8);
+  });
+
+  it('maps every stop screen the specification names to a typed error', () => {
+    // SPEC §6 Phase 1.3 names three stop screens: a CAPTCHA/challenge, a login
+    // wall, and a terms prompt. Each one has to be a declared failure state, so
+    // the script refuses to act instead of trying to clear it.
+    const adapter = mockAdapter();
+    const rules = adapter.capabilities.failure_states ?? [];
+    const bySelector = new Map(rules.map((rule) => [rule.selector, rule]));
+    expect(bySelector.get('.captcha-challenge')?.error).toBe('USER_ACTION_REQUIRED');
+    expect(bySelector.get('.login-wall')?.error).toBe('SESSION_EXPIRED');
+    expect(bySelector.get('.terms-prompt')?.error).toBe('USER_ACTION_REQUIRED');
+    expect(bySelector.get('.terms-prompt')?.pageState).toBe('needs_human');
   });
 
   it('loads the shipped generic adapter', () => {
