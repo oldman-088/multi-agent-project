@@ -258,7 +258,19 @@ jobs:
           # traceback; faulthandler prints the Python stack of the failing thread into
           # the run log so a failure can be diagnosed from the job itself.
           PYTHONFAULTHANDLER: "1"
-        run: bash scripts/check.sh
+        # `set -o pipefail` so the gate's exit code survives the tee, and `-u` so an
+        # unset variable fails loudly. The full gate output is written to a file and
+        # re-printed on failure: GitHub only surfaces the tail of a failed step, and the
+        # annotations end up truncated to a connection traceback.
+        run: |
+          set -uo pipefail
+          bash scripts/check.sh 2>&1 | tee /tmp/nexus-check.log
+          status="${PIPESTATUS[0]}"
+          if [[ "${status}" -ne 0 ]]; then
+            echo "::warning title=quality gate output::see the full output above; pytest failures are listed with their test ids"
+            grep -nE '^(FAILED|ERROR) ' /tmp/nexus-check.log | cut -c1-400 || true
+          fi
+          exit "${status}"
 
   # Named merge gate for the orchestration slice: runs the `run_qa_checks`
   # function (backend/app/orchestrator/qa.py) — ruff check, ruff format

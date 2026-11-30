@@ -959,6 +959,11 @@ def test_this_module_is_part_of_the_project_and_ci_quality_gates() -> None:
         "the CI `check` job must probe the PostgreSQL service and keep that probe "
         "non-blocking, so an unavailable server is never misread as parity drift"
     )
+    # GitHub surfaces only the tail of a failed step; the gate therefore tees its whole
+    # output so a pytest failure can be read from the job log with its test id.
+    assert "tee /tmp/nexus-check.log" in check_job, (
+        "the CI `check` job must keep the full quality-gate output for failure diagnosis"
+    )
 
 
 def test_the_documented_status_matches_this_check() -> None:
