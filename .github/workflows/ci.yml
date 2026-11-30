@@ -254,14 +254,13 @@ jobs:
           # `containers` job materialises); the parity check creates and drops its own
           # scratch database so the schema it inspects is never shared state.
           NEXUS_TEST_POSTGRES_URL: postgresql://nexus:ci-only-runner-postgres-password-not-real@127.0.0.1:5432/postgres
-          # The failure annotations of a hosted runner truncate to a connection
-          # traceback; faulthandler prints the Python stack of the failing thread into
-          # the run log so a failure can be diagnosed from the job itself.
+          # faulthandler prints the Python stack of a crashing/failing thread into the
+          # run log, so a failure can be diagnosed from the job itself.
           PYTHONFAULTHANDLER: "1"
-        # `set -o pipefail` so the gate's exit code survives the tee, and `-u` so an
-        # unset variable fails loudly. The full gate output is written to a file and
-        # re-printed on failure: GitHub only surfaces the tail of a failed step, and the
-        # annotations end up truncated to a connection traceback.
+        # `pipefail` + PIPESTATUS keep the gate's own exit code while the full output is
+        # teed to a file, and the failing test ids are re-printed at the very end: a
+        # hosted runner surfaces only the tail of a failed step, which otherwise hides
+        # the real pytest failure behind a truncated traceback.
         run: |
           set -uo pipefail
           bash scripts/check.sh 2>&1 | tee /tmp/nexus-check.log
@@ -608,12 +607,10 @@ jobs:
             echo "::error title=unmigrated database::only ${tables} tables in the public schema (expected 23 from 0001_initial_schema + alembic_version)"
             exit 1
           fi
-          # `docker compose logs --since` is honoured where a plain `logs` is not
-          # reliably capped (observed on a runner: the command's default output
-          # stopped before the entrypoint lines). The log is written to a file and
-          # checked there, so the assertion cannot depend on the log reader's
-          # buffering, and the whole container lifetime is covered (`--since 1s`
-          # relative to compose's own clock is not used; the stack was just booted).
+          # Capture the log into a file and grep the file. Piping `docker compose logs`
+          # straight into `grep -q` makes grep exit at the first match, closing the pipe
+          # early; on a rerun that produced a false "no Running upgrade line" failure
+          # even though the entrypoint had applied the migration.
           docker compose logs --no-color --timestamps backend > /tmp/nexus-backend.log 2>&1 || true
           if ! grep -qE 'Running upgrade' /tmp/nexus-backend.log; then
             echo "::error title=migration not applied::the backend log has no alembic 'Running upgrade' line"
