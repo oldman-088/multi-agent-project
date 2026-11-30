@@ -186,6 +186,8 @@ class TestDefaultChecks:
             # Tri-locale coverage, RTL correctness and accessibility conformance
             # (docs/SPEC.md §8.2 / §9).
             "tests/test_i18n_accessibility.py",
+            # Provider routing and the Claude connections (docs/SPEC.md §4.4 / §13.3).
+            "tests/test_provider_routing.py",
             # Alembic upgrade/downgrade cycle on PostgreSQL and the SQLite<->PostgreSQL
             # schema parity (docs/SPEC.md §4.2; skips with a recorded reason when
             # NEXUS_TEST_POSTGRES_URL is absent).

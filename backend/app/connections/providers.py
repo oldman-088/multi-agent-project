@@ -20,6 +20,7 @@ from backend.app.connections.base import (
     GenerationResult,
     ModelConnection,
 )
+from backend.app.connections.claude import ClaudeApiConnection, ClaudeBridgeConnection
 from backend.app.core.security import resolve_credential_ref
 from integrations.browser_bridge.protocol import (
     MAX_PROMPT_CHARS,
@@ -27,6 +28,14 @@ from integrations.browser_bridge.protocol import (
     BridgeExecutionError,
 )
 from integrations.browser_bridge.service import LocalBrowserBridge
+
+__all__ = [
+    "BrowserSessionConnection",
+    "ClaudeApiConnection",
+    "ClaudeBridgeConnection",
+    "LocalOllamaConnection",
+    "OpenAICompatibleConnection",
+]
 
 
 class BrowserSessionConnection:

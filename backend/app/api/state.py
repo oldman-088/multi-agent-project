@@ -9,10 +9,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.connections.base import ModelConnection
+from backend.app.connections.claude import (
+    ANTHROPIC_BASE_URL,
+    DEFAULT_MAX_TOKENS,
+    ClaudeApiConnection,
+    ClaudeBridgeConnection,
+)
 from backend.app.connections.providers import (
     BrowserSessionConnection,
     LocalOllamaConnection,
     OpenAICompatibleConnection,
+)
+from backend.app.connections.routing import (
+    ProviderRouter,
+    RoutedConnection,
+    RouteHop,
+    build_fallback_chain,
 )
 from backend.app.core.config import get_settings
 from backend.app.core.db import get_session_factory
@@ -64,7 +76,67 @@ class AppServices:
             if conn_row is None or conn_row.organization_id != organization_id:
                 raise KeyError(f"Connection {connection_id!r} not found in organization")
 
-        return await self._instantiate_connection(session, organization_id, conn_row)
+        return await self._build_route(session, organization_id, conn_row)
+
+    async def _build_route(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        conn_row: ProviderConnection,
+    ) -> ModelConnection:
+        """Build the primary connection and the owner-configured fallback chain.
+
+        The chain is the sequence of connections the owner pointed at each
+        other, in order (SPEC §13.3). It is executed by
+        :class:`~backend.app.connections.routing.ProviderRouter`, so a hop that
+        fails with an eligible code hands the work to the next configured
+        connection — and to no other.
+        """
+        chain_rows = await self._chain_rows(session, organization_id, conn_row)
+        hops: list[RouteHop] = []
+        for index, row in enumerate(chain_rows):
+            connection = await self._instantiate_connection(
+                session,
+                organization_id,
+                row,
+                attach_fallback=False,
+            )
+            hops.append(
+                RouteHop(
+                    connection_id=row.id,
+                    connection=connection,
+                    is_fallback=index > 0,
+                )
+            )
+        return RoutedConnection(ProviderRouter(hops))
+
+    async def _chain_rows(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        conn_row: ProviderConnection,
+    ) -> list[ProviderConnection]:
+        """Return the primary row followed by the rows of its fallback chain.
+
+        Only connections of the same organization are eligible, and the walk
+        stops at the first repetition so a cycle in the configuration cannot
+        loop.
+        """
+        stmt = select(ProviderConnection).where(
+            ProviderConnection.organization_id == organization_id
+        )
+        rows = list((await session.execute(stmt)).scalars().all())
+        by_id = {row.id: row for row in rows}
+        chain_ids = build_fallback_chain(
+            [{"id": row.id, "fallback_connection_id": row.fallback_connection_id} for row in rows],
+            conn_row.id,
+        )
+        ordered: list[ProviderConnection] = [conn_row]
+        for chain_id in chain_ids:
+            row = by_id.get(chain_id)
+            if row is not None:
+                ordered.append(row)
+        return ordered
 
     async def _instantiate_connection(
         self,
@@ -73,13 +145,18 @@ class AppServices:
         conn_row: ProviderConnection,
         *,
         _visited: set[str] | None = None,
+        attach_fallback: bool = True,
     ) -> ModelConnection:
         seen = set(_visited or set())
         seen.add(conn_row.id)
         cfg = json.loads(conn_row.config_json or "{}")
 
         fallback_conn: ModelConnection | None = None
-        if conn_row.fallback_connection_id and conn_row.fallback_connection_id not in seen:
+        if (
+            attach_fallback
+            and conn_row.fallback_connection_id
+            and conn_row.fallback_connection_id not in seen
+        ):
             fb_row = await session.get(ProviderConnection, conn_row.fallback_connection_id)
             if fb_row is not None and fb_row.organization_id == organization_id:
                 fallback_conn = await self._instantiate_connection(
@@ -98,6 +175,15 @@ class AppServices:
                 bs_row = (await session.execute(bs_stmt)).scalar_one_or_none()
                 if bs_row is not None:
                     session_id = bs_row.id
+            if conn_row.provider_instance == "claude":
+                # Claude through the Arena Local Bridge: the owner's own
+                # signed-in tab (SPEC §3.1).
+                return ClaudeBridgeConnection(
+                    connection_id=conn_row.id,
+                    bridge=self.bridge,
+                    session_id=session_id,
+                    provider_instance=conn_row.provider_instance,
+                )
             return BrowserSessionConnection(
                 connection_id=conn_row.id,
                 bridge=self.bridge,
@@ -115,6 +201,17 @@ class AppServices:
                     cred_ref = cred.credential_ref or cred_ref
                     if cred.encrypted_value:
                         decrypted = decrypt_secret(cred.encrypted_value)
+            if conn_row.provider_instance.startswith("claude"):
+                # The official Anthropic Messages API, off by default (SPEC §2).
+                return ClaudeApiConnection(
+                    connection_id=conn_row.id,
+                    api_key=decrypted,
+                    credential_ref=cred_ref,
+                    model=conn_row.provider_instance,
+                    base_url=str(cfg.get("base_url", ANTHROPIC_BASE_URL)),
+                    max_tokens=int(cfg.get("max_tokens", DEFAULT_MAX_TOKENS)),
+                    enabled=conn_row.enabled,
+                )
             return OpenAICompatibleConnection(
                 connection_id=conn_row.id,
                 base_url=str(cfg.get("base_url", "https://api.example.invalid/v1")),

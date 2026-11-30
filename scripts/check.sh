@@ -101,7 +101,7 @@ if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
   # absent every PostgreSQL test in it SKIPS with a recorded reason (never a fake pass),
   # so this gate stays green on a host without a PostgreSQL server while CI can run the
   # same command with the variable set. `asyncpg` comes from the `postgres` extra.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + PostgreSQL parity)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_postgres_parity.py -q
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py -q
 fi
 
 echo "CHECK PASSED"
