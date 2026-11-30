@@ -226,7 +226,7 @@
 ### المشكلات والقيود المعروفة
 
 - لم يُشغَّل Playwright ولا متصفح حقيقي، ولم تُثبَّت الحزمة في Tampermonkey؛ الدليل هو jsdom على هيكل صفحة mock provider الحقيقي.
-- الجسر `integrations/browser_bridge/src/app.py` لا يعرف إطارات `GET_ADAPTER`/`RESPONSE`/`RESPONSE_DELTA`/`PAGE_STATE` بعد (يردّ `UNSUPPORTED_FRAME`)؛ لم أُعدّل الجسر لأن المهمة تمنع تعديل شيفرة المنتج القائمة، ووُثّق ذلك في `docs/PROTOCOL.md §6.1.1`.
+- الجسر `integrations/browser_bridge/src/app.py` لا يعرف إطارات `GET_ADAPTER`/`RESPONSE`/`RESPONSE_DELTA`/`PAGE_STATE` بعد (يردّ `UNSUPPORTED_FRAME`)؛ لم أُعدّل الجسر لأن المهمة تمنع تعديل شيفرة المنتج القائمة، ووُثّق ذلك في `docs/PROTOCOL.md §6.1.1`. **(هذا السطر وصفُ حالةٍ عند رأس القياس ذلك؛ صارت هذه الإطارات منفَّذة في جلسة `AATM-dabc8565…` أدناه، و`docs/PROTOCOL.md §6.1.1` و`§6.1.3` تصف الوضع الحالي.)**
 - `nexus_bridge.user.js` القديم باقٍ بلا تغيير؛ لا يَستورده أحد، والإشارة إليه في `docs/PROTOCOL.md` تشير إلى الوضع السابق.
 
 ### الخطوة التالية
