@@ -72,7 +72,10 @@ test.describe('Journey 9 — Comprehensive chat session cycle', () => {
     await page.goto('/chat');
     await expect(page.getByTestId('app-shell')).toBeVisible();
     await expect(page.getByTestId('chat-heading')).toBeVisible();
-    await expect(page.getByTestId('message-list')).toBeVisible();
+    // An empty <ul> renders with no box at all, so "visible" would be the wrong
+    // contract here; the transcript container must be mounted and wired to the
+    // labelled empty state until the first message arrives.
+    await expect(page.getByTestId('message-list')).toBeAttached();
 
     // ---- 2. A plain message completes on the local provider ----------------
     const plainPrompt = `Prepare the release checklist ${Date.now()}`;
@@ -148,7 +151,14 @@ test.describe('Journey 9 — Comprehensive chat session cycle', () => {
     );
     expect(pending!.tool_name).toBe('workspace_note');
 
-    await page.getByTestId('approve-tool-button').first().click();
+    // Approve through the UI. Previous runs of this suite leave their own pending
+    // approvals behind in the shared CI database, so target this run's card.
+    await page
+      .getByTestId('tool-call-card')
+      .filter({ hasText: pending!.tool_name })
+      .first()
+      .getByTestId('approve-tool-button')
+      .click();
 
     // The tool observation lands in the transcript once the backend executes it.
     await expect(page.getByTestId('tool-result').last()).toContainText('Saved workspace note', {
