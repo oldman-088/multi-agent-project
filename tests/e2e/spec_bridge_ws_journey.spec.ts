@@ -448,11 +448,10 @@ test.describe('Journey 13 — standalone bridge runner', () => {
     expect(refused.code).toBe('TERMS_NOT_ACKNOWLEDGED');
     expect((await nextFrame(page)).code, 'and the socket is closed').toBe(4401);
 
+    // A device this runner never paired has no session at all, so the refusal is `4404`
+    // — and the socket stays open, because a refusal is an answer and not an eviction.
     await closeSocket(page);
     await openSocket(page, `ws://127.0.0.1:${String(bridge.port)}/ws/bridge`);
-    const paired = await pair(page, bridge.origin);
-
-    // An unknown device is 4404, a wrong credential is 4401, both documented.
     await sendFrame(page, {
       type: 'HEARTBEAT',
       device_id: 'dev_never_paired',
@@ -464,6 +463,10 @@ test.describe('Journey 13 — standalone bridge runner', () => {
 
     await closeSocket(page);
     await openSocket(page, `ws://127.0.0.1:${String(bridge.port)}/ws/bridge`);
+    const paired = await pair(page, bridge.origin);
+
+    // Once the socket is bound, a guessed credential cannot hijack the session: the
+    // frame is answered with `4401` and the bound tab keeps its own queue.
     await sendFrame(page, {
       type: 'HEARTBEAT',
       device_id: paired.device_id,
