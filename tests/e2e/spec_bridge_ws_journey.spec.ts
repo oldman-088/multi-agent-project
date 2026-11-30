@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { request as nodeHttpRequest } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
+import { delimiter } from 'node:path';
 import { createServer, type AddressInfo } from 'node:net';
 import { FRONTEND_BASE } from './support/journeys';
 
@@ -30,7 +32,7 @@ import { FRONTEND_BASE } from './support/journeys';
  * (docs/DEPLOYMENT.md §5.2), so the journey owns its lifecycle.
  */
 
-const BRIDGE_MODULE = 'integrations.browser_bridge.src.app';
+const BRIDGE_MODULE = 'integrations.browser_bridge.src.app:app';
 /** `python3` unless the environment names the interpreter explicitly. */
 const BRIDGE_PYTHON = process.env.NEXUS_BRIDGE_PYTHON ?? 'python3';
 /** Per-frame wait, generous enough for CI and short enough to fail loudly. */
@@ -46,7 +48,7 @@ interface WireFrame {
 interface BridgeHandle {
   port: number;
   origin: string;
-  process: ChildProcess;
+  process: ChildProcessByStdio<null, Readable, Readable>;
 }
 
 const state: { bridge?: BridgeHandle } = {};
@@ -62,7 +64,10 @@ async function reservePort(): Promise<number> {
   });
 }
 
-async function fetchJson(url: string): Promise<{ status: number; body: string }> {
+async function fetchJson(
+  url: string,
+  timeoutMs = 0,
+): Promise<{ status: number; body: string }> {
   return await new Promise((resolve, reject) => {
     const req = nodeHttpRequest(url, (response) => {
       let body = '';
@@ -74,6 +79,13 @@ async function fetchJson(url: string): Promise<{ status: number; body: string }>
         resolve({ status: response.statusCode ?? 0, body }),
       );
     });
+    if (timeoutMs > 0) {
+      // A probe must never outlive its poll: a port briefly held by a half-closed
+      // listener answers nothing, and a hung probe hides a child that already died.
+      req.setTimeout(timeoutMs, () => {
+        req.destroy(new Error(`probe timed out after ${String(timeoutMs)}ms`));
+      });
+    }
     req.on('error', reject);
     req.end();
   });
@@ -104,51 +116,115 @@ async function handshakeStatus(port: number, origin?: string): Promise<number> {
   });
 }
 
+/**
+ * Start the standalone runner and wait for `GET /health`.
+ *
+ * The port is reserved by binding it first, so a busy runner can occasionally win the
+ * race between closing the probe and binding uvicorn — which makes uvicorn exit with
+ * code 3 on `address already in use`. That is retried with a fresh reservation, and the
+ * child's own output is kept so any other start-up failure is readable in the CI log
+ * instead of being reduced to an exit code.
+ */
 async function startBridge(origin: string): Promise<BridgeHandle> {
-  const port = await reservePort();
-  const child = spawn(
-    BRIDGE_PYTHON,
-    [
-      '-m',
-      'uvicorn',
-      BRIDGE_MODULE,
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-      '--log-level',
-      'warning',
-    ],
-    {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        NEXUS_BRIDGE_PORT: String(port),
-        NEXUS_BRIDGE_ALLOWED_ORIGINS: origin,
-        NEXUS_MIN_USERSCRIPT_VERSION: '1.0.0',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  const handle: BridgeHandle = { port, origin, process: child };
+  let lastError = 'no attempt ran';
 
-  const deadline = Date.now() + 45_000;
-  for (;;) {
-    if (child.exitCode !== null) {
-      throw new Error(`the bridge process exited with code ${String(child.exitCode)}`);
-    }
-    try {
-      const probe = await fetchJson(`http://127.0.0.1:${port}/health`);
-      if (probe.status === 200) {
-        return handle;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const port = await reservePort();
+    const child = spawn(
+      BRIDGE_PYTHON,
+      [
+        '-m',
+        'uvicorn',
+        BRIDGE_MODULE,
+        '--host',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '--log-level',
+        'warning',
+      ],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          // The runner is the repo-root package `integrations.browser_bridge.src.app`.
+          PYTHONPATH: [process.cwd(), process.env.PYTHONPATH].filter(Boolean).join(delimiter),
+          NEXUS_BRIDGE_PORT: String(port),
+          NEXUS_BRIDGE_ALLOWED_ORIGINS: origin,
+          NEXUS_MIN_USERSCRIPT_VERSION: '1.0.0',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+
+    let output = '';
+    const collect = (stream: Readable) => {
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk: string) => {
+        output += chunk;
+        if (output.length > 16_000) {
+          output = output.slice(-8_000);
+        }
+      });
+      stream.on('error', () => {
+        /* a closed pipe must never fail the journey */
+      });
+    };
+    if (child.stdout) collect(child.stdout);
+    if (child.stderr) collect(child.stderr);
+    child.on('error', (err: Error) => {
+      output += `\nspawn error: ${err.message}`;
+    });
+
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      if (child.exitCode !== null) {
+        lastError = `attempt ${String(attempt)}: exited with code ${String(child.exitCode)}: ${output
+          .trim()
+          .slice(-600)}`;
+        break;
       }
-    } catch {
-      // not listening yet
+      try {
+        const probe = await fetchJson(`http://127.0.0.1:${String(port)}/health`, 1_500);
+        if (probe.status === 200) {
+          return { port, origin, process: child };
+        }
+      } catch {
+        /* not listening yet */
+      }
+      if (Date.now() > deadline) {
+        lastError = `attempt ${String(attempt)}: no healthy /health in 30s: ${output
+          .trim()
+          .slice(-600)}`;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    if (Date.now() > deadline) {
-      throw new Error(`the bridge never became healthy on port ${String(port)}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    child.kill('SIGKILL');
+  }
+
+  throw new Error(`the standalone bridge never started — ${lastError}`);
+}
+
+/**
+ * Terminate the runner and wait for it, escalating to SIGKILL.
+ *
+ * The port is released only when the process is really gone, and the next journey (or
+ * the second Playwright project) reserves a port for its own runner — so an unwaited
+ * teardown shows up as uvicorn exiting with `address already in use`.
+ */
+async function stopBridge(bridge: BridgeHandle | undefined): Promise<void> {
+  if (!bridge) {
+    return;
+  }
+  const child = bridge.process;
+  child.kill('SIGTERM');
+  const exited = await Promise.race([
+    new Promise<boolean>((resolve) => child.once('exit', () => resolve(true))),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
+  ]);
+  if (!exited) {
+    child.kill('SIGKILL');
   }
 }
 
@@ -314,7 +390,8 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  state.bridge?.process.kill('SIGTERM');
+  await stopBridge(state.bridge);
+  state.bridge = undefined;
 });
 
 test.describe('Journey 13 — standalone bridge runner', () => {
