@@ -177,7 +177,9 @@ curl --fail http://127.0.0.1:8000/api/health
 
 ### 5.4 استمرارية البيانات
 
-**التحقق الآلي المُضاف لهذه المهمة:** يشتغل `scripts/check-production-smoke.sh` في مهمة `containers` في CI بعد جاهزية كومة Compose. ينشئ سجلًا تجريبيًا في PostgreSQL 16، ينفّذ `pg_dump -Fc` ثم يستعيده إلى قاعدة معزولة بواسطة `pg_restore` ويتحقق من بقاء السجل؛ ثم ينشئ شهادة اختبار ذاتية التوقيع ويختبر `/api/health` عبر Nginx ينهي TLS إلى الواجهة ثم الخلفية وقاعدة PostgreSQL. هذه اختبارات تكامل على قاعدة وحاويات مؤقتة، وليست تجربة على بيانات إنتاج أو شهادة TLS عامة. لا يمكن تشغيل Docker/PostgreSQL محليًا في بيئة هذا العامل؛ لا تسجل النتيجة كناجحة إلا بعد نجاح خطوة CI `Exercise PostgreSQL backup/restore and TLS reverse proxy` على رأس PR.
+**نتيجة فعلية في CI (2026-11-30، run `46522176746`, job `142213705128`):** خطوة `Exercise PostgreSQL backup/restore and TLS reverse proxy` نجحت على PostgreSQL 16 في كومة Compose مؤقتة. أنشأت سجلًا تجريبيًا، نفّذت `pg_dump -Fc` واستعادته بـ`pg_restore` إلى قاعدة معزولة، ثم تحققت من وجود السجل المستعاد؛ كما أنهت Nginx TLS بشهادة اختبار ذاتية التوقيع، ونجح طلب HTTPS إلى `/api/health` مع `status: ok` و`database: ok`. هذه دورة حقيقية داخل CI، وليست اختبارًا لبيانات إنتاج أو شهادة TLS عامة. لا يمكن تشغيل Docker/PostgreSQL محليًا في بيئة هذا العامل.
+
+**نطاق الترحيل:** تحقق CI من `alembic upgrade head` على قاعدة PostgreSQL فارغة، واختبار PostgreSQL parity ينفذ دورة `upgrade/downgrade/upgrade`. لا يثبت أي منهما ترقية بيانات من مخطط إصدار سابق: المستودع الحالي لا يحتوي إلا migration واحدة (`0001_initial_schema`, بلا predecessor).
 
 **ترقية قاعدة سابقة ذات بيانات:** المستودع الحالي يحتوي migration واحدة فقط (`0001_initial_schema`, بلا `down_revision`)؛ لا يوجد إصدار مخطط سابق ممثل في Alembic يمكن من خلاله إنشاء قاعدة سابقة وترقيتها بأمان. CI يثبت الهجرة من مخطط فارغ، واختبار parity ينفذ دورة upgrade/downgrade على PostgreSQL؛ كلاهما لا يثبت ترقية بيانات إنتاجية سابقة. يلزم توفير نسخة/ترحيل سابق حقيقي من مالك النظام قبل إعلان هذا الشرط مكتملًا.
 
