@@ -228,6 +228,25 @@ async function stopBridge(bridge: BridgeHandle | undefined): Promise<void> {
   }
 }
 
+/**
+ * A blank document on the allow-listed origin.
+ *
+ * The journey needs a page origin to open a WebSocket with, not the SPA: routing the
+ * response here keeps the app bundle (and therefore every request the app would make to
+ * the shared backend) out of a test that is about the bridge protocol. Playwright routing
+ * does not intercept WebSockets, so the bridge socket still reaches the spawned runner.
+ */
+async function openFixture(page: Page): Promise<void> {
+  await page.route('**/*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<!doctype html><html><head><title>nexus bridge fixture</title></head><body></body></html>',
+    }),
+  );
+  await page.goto('/__bridge_fixture__');
+}
+
 /** Install a recording WebSocket in the page: inbox + waiters, so a frame can be awaited. */
 async function openSocket(page: Page, url: string): Promise<void> {
   await page.evaluate(
@@ -413,7 +432,7 @@ test.describe('Journey 13 — standalone bridge runner', () => {
     );
 
     // The allow-listed page connects, then lies about its own origin in a frame.
-    await page.goto('/');
+    await openFixture(page);
     await openSocket(page, `ws://127.0.0.1:${String(bridge!.port)}/ws/bridge`);
     const paired = await pair(page, bridge!.origin);
     await sendFrame(page, {
@@ -430,7 +449,7 @@ test.describe('Journey 13 — standalone bridge runner', () => {
 
   test('pairing, the session credential, GET_ADAPTER and bad credentials', async ({ page }) => {
     const bridge = state.bridge!;
-    await page.goto('/');
+    await openFixture(page);
     await openSocket(page, `ws://127.0.0.1:${String(bridge.port)}/ws/bridge`);
 
     // A pairing that denies the provider terms never registers a device.
@@ -506,7 +525,7 @@ test.describe('Journey 13 — standalone bridge runner', () => {
     page,
   }) => {
     const bridge = state.bridge!;
-    await page.goto('/');
+    await openFixture(page);
     await openSocket(page, `ws://127.0.0.1:${String(bridge.port)}/ws/bridge`);
     const paired = await pair(page, bridge.origin);
 
@@ -583,7 +602,7 @@ test.describe('Journey 13 — standalone bridge runner', () => {
   test('prompts, replies and page text never reach the frames or the logs', async ({ page }) => {
     const bridge = state.bridge!;
     const marker = `leak-${randomBytes(6).toString('hex')}`;
-    await page.goto('/');
+    await openFixture(page);
     await openSocket(page, `ws://127.0.0.1:${String(bridge.port)}/ws/bridge`);
     const paired = await pair(page, bridge.origin);
     expect(paired.session_id).toBeTruthy();
