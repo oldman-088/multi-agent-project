@@ -63,6 +63,10 @@ The integrated NEXUS AGENT OS stack has been verified end-to-end across:
 The eight core journeys below run in `tests/e2e/spec_journeys.spec.ts`. The comprehensive usage journeys added for
 AATM-5b8d7a5f — `spec_chat_journey.spec.ts` (Journey 9), `spec_agents_journey.spec.ts` (Journey 10),
 `spec_connections_journey.spec.ts` (Journey 11) and `spec_runs_journey.spec.ts` (Journey 12), sharing the typed
+`tests/e2e/support/journeys.ts` helpers. AATM-dabc8565 added `spec_bridge_ws_journey.spec.ts` (Journey 13):
+it spawns the standalone bridge process itself and drives the real WebSocket protocol from a browser page —
+Origin refusal at the handshake and per frame, pairing/credential auth, the per-tab queue with replay after a
+reconnect, `GET_ADAPTER`, and proof that no prompt, reply, or page text reaches the bridge's log tail.
 helpers in `tests/e2e/support/journeys.ts` — extend them and are executed by the same CI `e2e` job; their static
 contract (endpoints in `docs/API.md`, host allowlist, CI wiring) is enforced by
 `tests/test_e2e_journey_contract.py` from the always-run `check` job.
@@ -76,7 +80,14 @@ contract (endpoints in `docs/API.md`, host allowlist, CI wiring) is enforced by
 | Journey 5 | Run Timeline view & strictly monotonic `sequence` ordering from `/api/runs/{id}/events` and `/ws/runs/{id}` | `tests/acceptance/test_full_flow.py` + `frontend/src/__tests__/spec-ui-and-journeys.test.tsx` + `tests/e2e/spec_journeys.spec.ts` | `Complete` |
 | Journey 6 | Approvals Inbox pending filter, one-click approve, toast feedback, and backend state transition to `approved` | `tests/acceptance/test_full_flow.py` + `frontend/src/__tests__/spec-ui-and-journeys.test.tsx` + `tests/e2e/spec_journeys.spec.ts` | `Complete` |
 | Journey 7 | Live Browser takeover panel (`waiting_for_user` -> `"This agent needs you"` banner -> human `Resume` -> `completed`) | `tests/acceptance/test_full_flow.py` + `frontend/src/__tests__/spec-ui-and-journeys.test.tsx` + `tests/e2e/spec_journeys.spec.ts` | `Complete` |
-| Journey 8 | Tri-locale (`ar` / `en` / `fa`) & dynamic `<html dir="rtl"|"ltr">` switching + dark/light theme toggle | `tests/acceptance/test_full_flow.py` + `frontend/src/__tests__/spec-ui-and-journeys.test.tsx` + `tests/e2e/spec_journeys.spec.ts` | `Complete` |
+| Journey 8 | Tri-locale (`ar` / `en` / `fa`) & dynamic `<html dir="rtl"\|"ltr">` switching + dark/light theme toggle | `tests/acceptance/test_full_flow.py` + `frontend/src/__tests__/spec-ui-and-journeys.test.tsx` + `tests/e2e/spec_journeys.spec.ts` | `Complete` |
+Beyond the numbered rows above, `AATM-dabc8565` added **Journey 13** — the standalone bridge WebSocket
+runner (Origin refused at the handshake and per frame, pairing + session-credential auth with `4401`/`4404`,
+the per-tab queue with replay after a reconnect, live `GET_ADAPTER`, and no prompt/reply/page text in any
+answered frame or in `GET /diagnostics/logs`). It is verified by
+`tests/e2e/spec_bridge_ws_journey.spec.ts` (which spawns the bridge process itself) and by 20 socket tests in
+`tests/test_browser_bridge_app.py`; it is deliberately not numbered into the core table so the eight-journey
+acceptance lock in `tests/ci/check-progress-report.mjs` stays meaningful.
 
 ---
 

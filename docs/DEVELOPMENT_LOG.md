@@ -406,3 +406,47 @@
 ### الخطوة التالية
 
 - دُفع الفرع وأُعيد تأسيسه على `origin/main` = `335630a3` بعد تعارض `scripts/check.sh` و`docs/DEVELOPMENT_LOG.md` (حُلّ بالجمع: هدف `tests/test_deployment_upgrade_rollback.py` الجديد + بوابة عقد الرحلات). فُتح PR واحد #66 إلى `main` بعنوان يبدأ بـ `[AATM-5b8d7a5f-b55c-451d-9367-7bf7d3f6eb76]` ولم يُدمج.
+
+## جلسة 2026-11-30 — AATM-dabc8565-e9e0-441c-b31c-08f860500775 (مشغّل جسر المتصفح المستقل + رحلة E2E فوق المقبس)
+
+### البيئة
+
+- العمل على الفرع `arena/b6de124d-multi-agent-project` المشتق من `main` عند `fb25bbf9`. **ملاحظة صريحة:** نص المهمة كان يحدد رأسًا متوقعًا `e90f2efa…`؛ الكائن غير موجود في المستودع و`origin/main` عند `fb25bbf9` (جُلب مرتين). جرت المتابعة على الرأس الفعلي بدل التوقف، لأن تكليفين متتاليين طلبا الدفع وفتح PR.
+- `.venv` مثبَّت بـ `.[test]`، و`node_modules` مثبَّت بـ `npm ci`. لا نواة Chromium (تحميل `npx playwright install` يفشل على CDN محجوب)، لذا رحلة Playwright الجديدة لم تُشغَّل محليًا.
+- خط الأساس قبل التعديل: `bash scripts/check.sh` → `CHECK PASSED`، و`pytest tests/` → 245 ناجحًا و1 متخطى.
+
+### العمل والقرارات
+
+- **`integrations/browser_bridge/src/app.py` صار مشغّل بروتوكول كاملًا** بدل حلقة ACK محدودة: كلاس `_BridgeConnection` يربط مقبسًا واحدًا بجلسة علامة واحدة، ويتحقّق من `Origin` قبل القبول **وفي كل إطار** (إطار يكذب أصله يُغلق بـ `4403`)، ويصادق بمصافحة الاقتران أو بـ `device_id`/`device_token`، ويعيد إثبات الجلسة عند كل إطار (`renew_session`: الإلغاء → `4408`، ورمز جلسة منتهٍ → `4401`)، ويردّ `ADAPTER` على `GET_ADAPTER` من `AdapterRegistry` بدل الصمت بـ `UNSUPPORTED_FRAME`، ويتناول `RESPONSE` و`RESPONSE_DELTA` و`PAGE_STATE` و`EVENT` و`ACK` و`AGENT_COMMAND_RESULT` و`LOG`. أضفت أيضًا `GET /health` و`GET /diagnostics/logs` (عدّادات وذيل سجل فقط) لفحص العملية في Runbook والرحلة.
+- **طابور انتظار حقيقي لكل علامة في `service.py`:** `PendingPrompt` + `TabSession.pending` بحدّ `MAX_QUEUED_PROMPTS_PER_TAB=20`؛ `send_prompt` صار يُدخل المطالبة إلى الطابور **قبل** قفل العلامة، و`queue_position` رقم طابور فعلي بدل عدّاد انتظار؛ التسليم واحد في flight، والجواب من الصفحة (`RESPONSE`) أو خطأها (`EVENT`) يطلق المنتظر عبر `asyncio.Future`. `resolve_client_response` يُكمّل `content` من مقاطع `RESPONSE_DELTA` إن جاء الردّ فارغًا.
+- **إعادة السحب/إعادة المحاولة بعد إعادة الاتصال:** `replay_pending` تُعيد تسليم **رأس الطابور الذي لم يصله `ACK`** فقط، بـ `replayed: true` و`attempt`، وبحدّ `MAX_PENDING_DELIVERY_ATTEMPTS=3` و`PENDING_TTL_SECONDS=300` ثم `GENERATION_TIMEOUT`. لا إعادة إرسال بعد `ACK` (القيد في `docs/PROTOCOL.md §9` بقي كما هو وصُرِّح)، ومفتاح التراجع يحمي من التكرار: جواب وصل قبل المنادي يُعاد إليه من `_resolved_payloads` دون لمس الصفحة.
+- **الاقتران فوق المقبس للتثبيت المستقل:** `PAIR_START` ثم `PAIR{code, terms_acknowledged, userscript_version}` → `PAIRING_RESULT{ok, device_id, device_token, session_id, session_token, provider}` بنفس أسماء الحقول التي يقبلها `src/security/schema.ts`. المؤسسة تُقرأ من الرمز نفسه (`PairingChallenge.organization_id`) لا من الإطار، فلا تستطيع صفحة محلية انتحال مؤسسة غيرها؛ الرمز يُستهلك مرة واحدة كما في `pair/complete`.
+- **التنقيح على حدود المقبس:** كل نص يدخل من الصفحة (`reason`، `detail`، `title`، `url`، سطور `LOG`، رسائل أخطاء الأوامر) يمرّ بـ `redact_secrets` مع حدّ طول، ولا يُسجَّل منه شيء في سجل التشغيل (معرّفات/أطوال/مدد/حالات فقط). لم يُمسّ شكل REST في `backend/app/api/routes_connections.py` ولا `docs/API.md` ولا `API_ENDPOINTS` في عميل الواجهة — لا عقد جديدا.
+- **عقد الطابور وُثِّق** في `docs/PROTOCOL.md §6.1.3` مع الحدود الجديدة في §8 وتوضيح §9، وحُدِّثت `§6.1.1` (الإطارات صارت منفَّذة)، وحالة الشريحة في `docs/IMPLEMENTATION_STATUS.md`، و`docs/DEPLOYMENT.md §6` بند 2 و§5.2(5) و`docs/RUNBOOK.md` (أمر التشغيل وفحص الصحة)، و`docs/DEVELOPMENT.md`، و`docs/ACCEPTANCE.md` (نص الرحلة 13 خارج جدول الرحلات الثمانية حتى يبقى قفل `check-progress-report.mjs` سليمًا).
+- **رحلة E2E جديدة `tests/e2e/spec_bridge_ws_journey.spec.ts` (4 رحلات):** تشغّل عملية الجسر بنفسها (`python3 -m uvicorn integrations.browser_bridge.src.app:app` على منفذ حرّ، مع أصل مسموح مشتق من `PLAYWRIGHT_BASE_URL`) وتتحدث البروتوكول من صفحة في المتصفح: (1) رفض Origin قبل الترقية (403 على مصافحة خام) و`4403` لإطار يكذب أصله؛ (2) بوابة `terms_acknowledged`، و`4404` لجهاز غير مقترن، و`4401` لرمز خاطئ، ثم `HEARTBEAT_ACK` و`GET_ADAPTER` و`ADAPTER_NOT_FOUND`؛ (3) الطابور: تسليم الرأس، انتظار الثاني، انقطاع، إعادة سحب بنفس `request_id` و`attempt: 2`، ثم `ACK`/`RESPONSE` يحرّر التالي و`PULL` يعلن الطابور فارغًا و`/health` يعلن `queue_depth: 0`؛ (4) لا نص مطالبة ولا نص صفحة ولا شعار `sk-…` في أي إطار مجاب ولا في `GET /diagnostics/logs`.
+- **توسيع `tests/test_browser_bridge_app.py` من 7 إلى 20 اختبارًا** (نفس نمط `TestClient(create_app(bridge))` مع مساعدات الملف نفسه، بلا `conftest.py`): اقتران/إعادة استخدام الرمز، المصافحة السلبية، `4401`/`4404`/`4408`، انتهاء رمز الجلسة أثناء الاتصال، `GET_ADAPTER`، سعة الطابور، تجميع `RESPONSE_DELTA`، إعادة السحب بعد إعادة الاتصال، وتنقيح السجلات. اختبارا التسليم الحيّ (`send_prompt` فوق المقبس) يعملان على حلقة الـ portal نفسها عبر `server_loop_app`/`submit_on_loop` لأن `send_prompt` والمنادي يجب أن يتقاسما الحلقة.
+- **تغيير واحد في اختبار قائم:** اختبار `ADAPTER_BROKEN` كان يشترط أن يكون `adapter.broken` آخر سطر سجل؛ صارت `detach_socket` تلي القفل بسطر `socket.detached`، فبُذل الاستطلاع إلى «يوجد سطر `adapter.broken`» بدل «آخر سطر»، وبقي التأكيد الأقوى (لا نص الصفحة في أي سجل).
+
+### الاختبارات والنتائج (أوامر نُفِّذت فعلًا)
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `.venv/bin/python -m pytest tests/test_browser_bridge_app.py -q` | **20 passed** |
+| `bash scripts/check.sh` | **CHECK PASSED** (ruff check/format على 92 ملفًا، mypy strict على 60 ملفًا، بناء حزمة `integrations/userscript/dist/nexus.user.js`، وقائمة pytest كاملة بلا إخفاق) |
+| `.venv/bin/python -m pytest tests/ -q` | لا سطر FAILED/ERROR، خروج 0 (كل الشريحة الخضراء كما في الأساس) |
+| `node tests/ci/check-delivery-docs.mjs` / `check-progress-report.mjs` / `check-required-docs.mjs` / `check-ci-workflow.mjs` / `check-a11y-snapshots.mjs` | 54 / 107 / 53 / 42 / 29 فحصًا ناجحًا، **0 فشل** |
+| `npm run typecheck`، `npm test`، `npm run test:userscript` | بلا أخطاء؛ 94 ناجحًا (11 ملفًا)؛ 155 ناجحًا (9 ملفات) |
+| `npx tsc --noEmit --strict … tests/e2e/spec_bridge_ws_journey.spec.ts` | بلا أخطاء في الملف الجديد |
+| مصافحة حقيقية لعملية جسر (`/tmp/bridge_smoke.py`: uvicorn + `websockets` — pair، heartbeat، GET_ADAPTER، ENQUEUE/ACK/RESPONSE، إعادة سحب بعد إعادة اتصال، Origin مرفوض، ذيل السجل) | كل الخطوات مطابقة، والرفض ظهر `HTTP 403`، ولا نص مطالبة في السجل |
+| `npx playwright test` | **لم يُشغَّل محليًا**: لا نواة Chromium في بيئة العمل؛ الرحلة تُشغَّلها وظيفة CI `e2e` |
+
+### المشكلات والقيود المعروفة
+
+- **قيد معماري موثَّق، لا خلل جديد:** الخلفية تستدعي الجسر داخل عمليتها (`backend/app/api/state.py` يبني `LocalBrowserBridge` وحدها)، ومشغّل `:8765` عملية منفصلة لا تشاركها الحالة. الاقتران عبر `pair/complete` في REST لا يُسلِّم رمز جلسة المقبس لصفحة تتصل بمشغّل مستقل، لأنه لا قنطرة HTTP بين العمليتين؛ لم يُسلَّم مسار HTTP وسطي لأن المهمة تمنع اختراع عقد جديد. داخل عملية واحدة (وهو ما تثبته اختبارات المقبس و`send_prompt` الحيّ) الدورة كاملة.
+- `execute_command` بقي تنفيذًا داخل العملية (يقرأ حالة العلامة ويردّ)، و`AGENT_COMMAND_RESULT` من الصفحة يُسجَّل في سجل العلامة فقط؛ لم أُضِف قناة انتظار للأمر فوق المقبس حتى لا ألمس مسار وضع الوكيل المُغطّى أصلًا بـ 155 اختبار jsdom.
+- الحزمة المبنية من `integrations/userscript/src/` ما زالت لا تعرف إطار `PENDING` (تتجاهله بسلام عبر `validateInboundFrame` الذي يعيد `null`)، و`session_token` في `HEARTBEAT_ACK` تُهمَل في `core/heartbeat.ts`؛ لذلك إعادة السحب تُصاغ بإطار `SEND_MESSAGE` الذي تفهمه الحزمة فعلًا. لم أعدّل الحزمة (خارج نطاق المهمة).
+- الرحلة الجديدة تُشغِّل عملية جسر خاصة بها؛ لا تتحقق من أن أجهزة الاقتران في REST ترى المشغّل المستقل (انظر القيد الأول)، ولا تُغطّي إدارة الخدمة (systemd) المذكورة في `docs/DEPLOYMENT.md §6` بند 2.
+
+### الخطوة التالية
+
+- لم يُدمج أي شيء: فُتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-dabc8565-e9e0-441c-b31c-08f860500775]` من هذا الفرع. نتيجة وظيفة `e2e` لرحلة Playwright الجديدة تُقرأ من check runs بعد الفتح.

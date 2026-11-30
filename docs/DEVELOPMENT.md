@@ -12,7 +12,7 @@
 | النماذج والترحيلات | `backend/app/models/`, `backend/alembic/` | SQLAlchemy async وSQLite WAL افتراضيًا؛ ملف الترحيل في `backend/alembic/versions/`. |
 | موصلات النماذج | `backend/app/connections/` | واجهة موحدة وموصلات محلية / API متوافقة / جلسة متصفح، مع إعلان القدرات. |
 | runtime وTool Gateway | `backend/app/runtimes/`, `backend/app/tools/` | حلقة ReAct وأدوات مقيدة بالسياسة والتدقيق. |
-| جسر المتصفح وuserscript | `integrations/browser_bridge/`, `integrations/userscript/` | بروتوكول، حالة/اقتران، adapters، وهيكل userscript؛ لا يوجد بعد مشغل مستقل كامل أو رحلة إنتاج موثقة. |
+| جسر المتصفح وuserscript | `integrations/browser_bridge/`, `integrations/userscript/` | بروتوكول، حالة/اقتران، طابور لكل علامة مع إعادة سحب، adapters، وهيكل userscript. المشغّل المستقل: `python -m integrations.browser_bridge.src.app` (على `127.0.0.1:8765`)، وفحوصه: `tests/test_browser_bridge_app.py` ورحلة `tests/e2e/spec_bridge_ws_journey.spec.ts`. |
 | سجل التنسيق | `orchestrator/` | تحليل/تحقق سجل المهام وفق العقد الوحيد `docs/ORCHESTRATION.md`. |
 | CI والاختبارات | `.github/workflows/`, `tests/` | بوابات Python وTypeScript وunit/acceptance وE2E وفحوص الوثائق. |
 
