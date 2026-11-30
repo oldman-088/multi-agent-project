@@ -16,9 +16,9 @@
 - Authentication: every non-public endpoint requires a valid session (`nexus_session`
   HttpOnly cookie or `Authorization: Bearer <token>`). Unauthenticated requests
   receive `401 Unauthorized`; insufficient role permissions receive `403 Forbidden`.
-- Success: `2xx`. Errors return `{ "detail": string }` with a `4xx`/`5xx` status.
+- Success: `2xx`. API handler errors include `{ "detail": string, "error": { "code": string, "message": string } }`; request-validation errors use FastAPI's `{ "detail": [...] }` shape.
 - Timestamps are ISO-8601 UTC strings.
-- List endpoints return a JSON array (no envelope).
+- Public list endpoints return a JSON array (no envelope). The test-only conformance app may wrap selected lists in `{ "items": [...], "total": number }` for its legacy envelope checks.
 - For `POST /api/runs`, an optional `conversation_id` must be a concrete ID in
   the caller's organization. The `default` alias is supported by conversation
   message routes, but direct run creation rejects it with `422`. Resolving a missing
@@ -149,7 +149,7 @@ the two are identical, so the contract and the implementation can never drift ap
 | POST | /api/auth/login | Authenticate with email and password and issue a session cookie/token. |
 | POST | /api/auth/logout | Revoke the active session and clear the session cookie. |
 | GET | /api/auth/me | Return the authenticated principal and organization role. |
-| GET | /api/agents | List all agents in the caller's organization. |
+| GET | /api/agents | List agents in the caller's organization, oldest first; returns `Agent[]`. |
 | POST | /api/agents | Create an agent and its initial immutable version. |
 | GET | /api/agents/{id} | Fetch one agent by id. |
 | PATCH | /api/agents/{id} | Update an agent and record a new immutable version. |
@@ -164,7 +164,7 @@ the two are identical, so the contract and the implementation can never drift ap
 | GET | /api/conversations | List all conversations in the caller's organization. |
 | POST | /api/conversations | Create a conversation for an agent. |
 | GET | /api/conversations/{id}/messages | List the messages of a conversation, oldest first. |
-| POST | /api/conversations/{id}/messages | Send a user message and execute the assigned agent run. |
+| POST | /api/conversations/{id}/messages | Accept a user message, start the assigned agent run, and return the message with run metadata (`201`). |
 | GET | /api/runs | List runs (newest first). |
 | POST | /api/runs | Start an agent run directly. |
 | GET | /api/runs/{id} | Fetch a single run by id. |
@@ -177,3 +177,78 @@ the two are identical, so the contract and the implementation can never drift ap
 | GET | /api/system/emergency-stop | Read the global kill-switch state. |
 | POST | /api/system/emergency-stop | Engage the global kill switch and cancel active runs. |
 | POST | /api/system/emergency-stop/clear | Clear the global kill switch (`owner` or `admin`). |
+
+## Agent and chat endpoint details
+
+### `GET /api/agents`
+
+Requires an authenticated organization member (`owner`, `admin`, `member`, or
+`viewer`). The response is `200` with an array of `Agent` objects belonging only
+to the selected organization, ordered by `created_at` ascending. An organization
+with no agents receives `[]`. The response fields are the `Agent` type above;
+`description` is omitted when it is `null`. Cross-organization rows are never
+included.
+
+```json
+[
+  {
+    "id": "agent_…",
+    "name": "Release assistant",
+    "goal": "Help prepare release notes",
+    "runtime": "native",
+    "connection_id": null,
+    "current_version": 1,
+    "autonomy_level": null,
+    "enabled": true,
+    "created_at": "2026-01-01T12:00:00Z",
+    "updated_at": "2026-01-01T12:00:00Z"
+  }
+]
+```
+
+### `POST /api/conversations/{id}/messages`
+
+Requires an authenticated write-capable member (`owner`, `admin`, or `member`).
+The path `id` is a conversation ID in that member's organization. The special
+`default` alias resolves the oldest organization conversation; if none exists,
+resolving the alias creates the default agent and conversation. A caller without
+a write-capable role cannot create those resources or send a message.
+
+Request body:
+
+```json
+{
+  "content": "Please summarize the latest release changes.",
+  "autonomy_level": 1
+}
+```
+
+`content` is required, trimmed, non-blank, and limited to 120,000 characters.
+`autonomy_level` is optional and must be an integer from `0` through `3`; when
+omitted, the agent/runtime default is used. The backend sanitizes the content
+before persisting it and passing it to the runtime.
+
+A successful send returns `201 Created` with the accepted **user** `Message` and
+runtime metadata. The assistant's response is not part of this immediate response;
+use the returned `run_id` with the run/event endpoints or `/ws/runs/{id}` to follow
+execution and retrieve the conversation history.
+
+```json
+{
+  "id": "msg_…",
+  "conversation_id": "conv_…",
+  "role": "user",
+  "content": "Please summarize the latest release changes.",
+  "run_id": "run_…",
+  "run_status": "running",
+  "pending_approval_id": null,
+  "created_at": "2026-01-01T12:00:00Z"
+}
+```
+
+The run ID is persisted with the message so it remains available from
+`GET /api/conversations/{id}/messages` after a reload. The runtime supplies
+`run_status`; `pending_approval_id` is `null` unless the run is waiting for an
+approval. Invalid/blank input returns `422`, an unknown or foreign conversation
+returns `404`, insufficient permissions return `403`, and an engaged emergency
+stop may return `423`.
