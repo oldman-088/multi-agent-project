@@ -91,8 +91,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(routes_ops.router)
     application.include_router(routes_conformance.router)
 
-    @application.get("/api/health", tags=["system"])
-    async def health(session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
+    async def _health_payload(session: AsyncSession) -> dict[str, Any]:
+        """Prove the database is reachable and report the kill-switch state."""
         await session.execute(text("SELECT 1"))
         engaged, _ = await is_emergency_stop_engaged(session)
         return {
@@ -101,6 +101,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "bridge": "ok",
             "emergency_stop": engaged,
         }
+
+    # The contract path (docs/API.md) and the short probe path required by
+    # AGENTS.md/task contract both answer; they share one handler so the two
+    # can never report a different status.
+    @application.get("/api/health", tags=["system"])
+    async def health(session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
+        return await _health_payload(session)
+
+    @application.get("/health", tags=["system"], include_in_schema=False)
+    async def health_probe(session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
+        return await _health_payload(session)
 
     @application.websocket("/ws/runs/{run_id}")
     async def run_events_ws(websocket: WebSocket, run_id: str) -> None:

@@ -17,6 +17,9 @@
   HttpOnly cookie or `Authorization: Bearer <token>`). Unauthenticated requests
   receive `401 Unauthorized`; insufficient role permissions receive `403 Forbidden`.
 - Success: `2xx`. Errors return `{ "detail": string }` with a `4xx`/`5xx` status.
+- Health: `GET /api/health` is the contract path; `GET /health` is an alias on the
+  same handler with the same payload (`status`, `database`, `bridge`,
+  `emergency_stop`). Both are public.
 - Timestamps are ISO-8601 UTC strings.
 - List endpoints return a JSON array (no envelope).
 - For `POST /api/runs`, an optional `conversation_id` must be a concrete ID in
@@ -177,3 +180,86 @@ the two are identical, so the contract and the implementation can never drift ap
 | GET | /api/system/emergency-stop | Read the global kill-switch state. |
 | POST | /api/system/emergency-stop | Engage the global kill switch and cancel active runs. |
 | POST | /api/system/emergency-stop/clear | Clear the global kill switch (`owner` or `admin`). |
+
+> **Do not add rows to the table above without a matching `API_ENDPOINTS` entry in
+> `frontend/src/api/client.ts`.** The table is locked to the client in both
+> directions (`frontend/src/api/client-contract.test.ts` and
+> `tests/acceptance/test_full_flow.py`), so a row with no client method fails the
+> build by design. Endpoints that exist for operators, the orchestrator or
+> internal tooling are documented in the appendix below instead.
+
+## WebSocket: `/ws`
+
+The live event channel is the documented `/ws` root; the concrete socket is
+`/ws/runs/{run_id}`. It is **not** a REST endpoint, so it does not appear in the
+table above, which the frontend client contract parses.
+
+```
+GET /ws/runs/{run_id}?after_sequence=<int>&token=<session token>   (Upgrade: websocket)
+```
+
+- **Authentication:** the session token is read from the `token` query parameter
+  or the `nexus_session` cookie. A missing or invalid credential is refused with
+  **4401** before any event is sent.
+- **Origin:** the `Origin` header is validated on every handshake (SPEC §3.2).
+  An origin outside `NEXUS_ALLOWED_ORIGINS` is refused with **4403**.
+- **Authorization:** the run must belong to the caller's organization. An
+  unknown run is refused with **4404**; one the caller may not see with **4403**.
+- **Replay:** `after_sequence` is an *exclusive* cursor — the socket first sends
+  every persisted event with `sequence > after_sequence`, oldest first, then
+  streams new events as they are written. Reconnecting with the last received
+  `sequence` therefore delivers each event exactly once (SPEC §7).
+- **Payload:** the `RunEvent` object defined above (`event_id`, `run_id`,
+  `sequence`, `event_type`, `payload`, `created_at`).
+- **Refusal codes:** `4401` unauthenticated, `4403` forbidden origin or
+  organization, `4404` unknown run.
+
+  How a refusal reaches the client depends on when it happens. All four checks
+  run **before** the handshake is accepted, so a real WebSocket client observes
+  the refusal as an **HTTP 403** on the upgrade request, not as a close frame on
+  an open socket. The numeric codes are still the contract: the endpoint raises
+  them through `websocket.close(code=…)`, an in-process ASGI client
+  (`fastapi.testclient.TestClient`) observes the code directly, and the codes
+  are what a proxy or edge log records. A client must therefore treat
+  "HTTP 403 on upgrade" as "socket refused", and may use the code when it is
+  available. Every persisted event is still delivered over HTTP via
+  `GET /api/runs/{id}/events` for any client that cannot complete the upgrade.
+
+## Internal and operator routes
+
+These endpoints are served by the backend and require a normal session, but they
+are **not** part of the dashboard contract: `frontend/src/api/client.ts` has no
+method for them, so they cannot appear in the locked table above. They are listed
+here so this document accounts for the whole HTTP surface — a test,
+`tests/acceptance/test_api_contract.py`, fails if the backend serves a route that
+neither the table nor this appendix mentions. The machine-readable copy is
+`backend/app/api_contract.py` (`BACKEND_EXTRA_REST_ROUTES`).
+
+- `POST /api/auth/register-org` — Self-service organization registration.
+- `POST /api/organizations/members` — Add a member to the caller's organization.
+- `POST /api/members` — Alias of the member route above.
+- `GET /api/events` — Organization-wide event timeline.
+- `POST /api/runs/{id}/start` — Mark a queued run as running.
+- `POST /api/runs/{id}/pause` — Pause a running run.
+- `POST /api/runs/{id}/complete` — Complete a run and persist its output.
+- `GET /api/missions` — List missions.
+- `POST /api/missions` — Create a mission and its tasks.
+- `GET /api/audit` — Read the organization's audit log.
+- `GET /api/audit-logs` — Alias of the audit log.
+- `GET /api/kill-switch` — Read the organization kill switch.
+- `POST /api/kill-switch` — Engage or clear the organization kill switch.
+- `GET /api/tools` — List the tool registry.
+- `POST /api/tools/invoke` — Invoke a registered tool directly.
+- `POST /api/tools/sync-builtin` — Materialise the built-in tool definitions.
+- `GET /api/system/autonomy` — Read the global autonomy ceilings.
+- `PUT /api/system/autonomy` — Update the global autonomy ceilings.
+- `GET /api/system/action-policy` — Read the action policy.
+- `PUT /api/system/action-policy` — Replace the action policy.
+- `POST /api/system/action-policy/evaluate` — Evaluate a proposed action.
+- `PUT /api/policies/{id}` — Update one action-policy row by autonomy level.
+- `POST /api/devices/pair` — Pair a browser device.
+- `POST /api/devices/{id}/tabs` — Register a tab for a device.
+- `PATCH /api/browser-sessions/{id}` — Update a browser session's state.
+- `GET /api/connections/browser/adapters/{id}` — Read a provider adapter document.
+- `PUT /api/connections/browser/adapters/{id}` — Replace a provider adapter document.
+- `GET /api/connections/{id}/capabilities` — Read a connection's capabilities.
