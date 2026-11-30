@@ -101,7 +101,13 @@ if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
   # absent every PostgreSQL test in it SKIPS with a recorded reason (never a fake pass),
   # so this gate stays green on a host without a PostgreSQL server while CI can run the
   # same command with the variable set. `asyncpg` comes from the `postgres` extra.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py -q
+  # `tests/test_deployment_upgrade_rollback.py` EXECUTES the upgrade/rollback
+  # path the deployment documents prescribe (docs/DEPLOYMENT.md §5.5): the
+  # Alembic cycle `upgrade head → downgrade base → upgrade head` and the
+  # single-step `downgrade -1`, against a throwaway SQLite database, asserting
+  # the schema state at every stage. The PostgreSQL half of the cycle runs in
+  # `tests/test_postgres_parity.py` when NEXUS_TEST_POSTGRES_URL is set.
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity + deployment upgrade/rollback)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_deployment_upgrade_rollback.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py -q
 fi
 
 echo "CHECK PASSED"
