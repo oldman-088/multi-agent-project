@@ -49,6 +49,12 @@ run() {
       local summary
       summary="$(tail -n 25 "$tmp_log" | tr '\n' ' ' | cut -c1-800)"
       echo "::error title=${label} failed::${summary}"
+      # A failed pytest run ends with its short summary; a hosted runner surfaces only
+      # the tail of the step, so list the failing test ids as their own annotations.
+      local failed_id
+      while IFS= read -r failed_id; do
+        echo "::error title=${label}::${failed_id}"
+      done < <(grep -E '^(FAILED|ERROR) ' "$tmp_log" | cut -c1-500 || true)
     fi
     rm -f "$tmp_log"
     exit 1
