@@ -25,6 +25,34 @@
 
   const $ = (id) => document.getElementById(id);
 
+  /** The id the input carries while the "layout change" failure mode is active. */
+  const LAYOUT_CHANGE_INPUT_ID = 'prompt-input-v2';
+
+  /**
+   * Every failure mode this page can present (SPEC §6 Phase 1.2).
+   *
+   * The list is the single source of truth: the dropdown in `index.html` offers
+   * exactly these modes, and `?failure=<mode>` accepts exactly these names.
+   * The seven modes the specification names are all here — layout change,
+   * timeout, error message, session expired, rate limited, manual verification
+   * screen, tool-call limit reached — plus the stop screens the shipped adapter
+   * declares (captcha challenge, login wall, terms prompt) and `page_reload`,
+   * which the `UNCERTAIN_SUBMISSION` scenario needs.
+   */
+  const FAILURE_MODES = [
+    'layout_change',
+    'timeout',
+    'error',
+    'session_expired',
+    'rate_limited',
+    'tool_limit',
+    'manual_verification',
+    'captcha',
+    'login_wall',
+    'terms_prompt',
+    'page_reload',
+  ];
+
   const state = {
     failure: '',
     generating: false,
@@ -53,15 +81,30 @@
       'manual-verification-wall',
       'login-wall',
       'captcha-challenge',
+      'terms-prompt',
     ]) {
       setVisible(id, false);
     }
+  }
+
+  /**
+   * Undo a previous "layout change".
+   *
+   * The layout change renames the input, so the adapter's selector misses it.
+   * Switching back to another failure mode must restore the original id —
+   * otherwise the page stays broken for every later interaction, and the
+   * failure-mode switcher can only ever break the page, never repair it.
+   */
+  function restoreLayout() {
+    const renamed = document.getElementById(LAYOUT_CHANGE_INPUT_ID);
+    if (renamed) renamed.setAttribute('id', 'prompt-textarea');
   }
 
   function applyFailure(failure) {
     state.failure = failure;
     hideAllBanners();
     setVisible('agent-mode', false);
+    restoreLayout();
     switch (failure) {
       case 'session_expired':
         setVisible('session-expired-banner', true);
@@ -72,12 +115,34 @@
       case 'tool_limit':
         setVisible('tool-limit-banner', true);
         break;
+      case 'error':
+        // The provider refuses the prompt with an error banner. The adapter
+        // declares this state as `SEND_FAILED`.
+        setVisible('error-banner', true);
+        break;
       case 'manual_verification':
         setVisible('manual-verification-wall', true);
         break;
+      case 'captcha':
+        // A CAPTCHA challenge: the userscript must refuse to act and must never
+        // try to solve or bypass it.
+        setVisible('captcha-challenge', true);
+        break;
+      case 'login_wall':
+        setVisible('login-wall', true);
+        break;
+      case 'terms_prompt':
+        // A terms prompt is a stop screen too: the script must hand control back
+        // to the owner instead of accepting the terms.
+        setVisible('terms-prompt', true);
+        break;
       case 'layout_change':
         // A provider redesign: the input id changes, so the adapter's selector misses.
-        document.getElementById('prompt-textarea')?.setAttribute('id', 'prompt-input-v2');
+        document.getElementById('prompt-textarea')?.setAttribute('id', LAYOUT_CHANGE_INPUT_ID);
+        break;
+      case 'timeout':
+        // The provider accepts the prompt and then never finishes: the generating
+        // indicator stays up and the reader has to hit its hard ceiling.
         break;
       case 'page_reload':
         // Simulated below: the page reloads itself mid-stream.
@@ -117,6 +182,11 @@
       if (!state.generating) return;
       index += 1;
       reply.textContent = text.slice(0, Math.max(1, Math.round((index / 6) * text.length)));
+      if (state.failure === 'timeout') {
+        // The provider never finishes: the generating indicator stays up, so the
+        // reader's completion rules never fire and its hard ceiling must.
+        return;
+      }
       if (index >= 6) {
         reply.textContent = text;
         finishGeneration();
@@ -139,11 +209,16 @@
     const prompt = input.value;
     state.lastPrompt = prompt;
     hideAllBanners();
-    if (state.failure === 'session_expired' || state.failure === 'rate_limited' || state.failure === 'tool_limit') {
-      applyFailure(state.failure);
-      return;
-    }
-    if (state.failure === 'manual_verification') {
+    if (
+      state.failure === 'session_expired' ||
+      state.failure === 'rate_limited' ||
+      state.failure === 'tool_limit' ||
+      state.failure === 'error' ||
+      state.failure === 'manual_verification' ||
+      state.failure === 'captcha' ||
+      state.failure === 'login_wall' ||
+      state.failure === 'terms_prompt'
+    ) {
       applyFailure(state.failure);
       return;
     }
@@ -201,6 +276,10 @@
     get prUrl() {
       return state.prUrl;
     },
+    get failure() {
+      return state.failure;
+    },
+    FAILURE_MODES,
     STREAM_TOKENS,
   };
 

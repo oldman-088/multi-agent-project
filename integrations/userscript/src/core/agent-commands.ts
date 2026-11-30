@@ -50,6 +50,19 @@ export const READ_ONLY_OR_STOP_AGENT_COMMANDS: readonly AgentCommandName[] = [
   'stop',
 ];
 
+/**
+ * The commands that need the provider's agent-mode UI.
+ *
+ * They are the ones backed by the optional selectors `keep_working_button`,
+ * `repository_selector` and `pr_button`, so an adapter that declares
+ * `capabilities.agent_mode: unsupported` cannot serve them.
+ */
+export const AGENT_MODE_COMMANDS: readonly AgentCommandName[] = [
+  'keep_working',
+  'select_repo',
+  'create_pr',
+];
+
 /** A pull-request URL as the page publishes it. */
 const PR_URL_PATTERN = /https?:\/\/(?:www\.)?github\.com\/[^\s"'<>]+\/pull\/\d+/i;
 
@@ -159,11 +172,30 @@ export class AgentCommandExecutor {
     };
   }
 
+  /**
+   * Refuse an agent-mode command when the adapter says the provider has no
+   * agent-mode UI.
+   *
+   * `capabilities.agent_mode` is part of the adapter contract — the `mock` adapter
+   * declares `supported`, the `generic` one `unsupported` — so the script honours
+   * it instead of reporting a confusing "selector missing" error for a control
+   * the provider was never going to have.
+   */
+  private assertAgentModeSupported(command: AgentCommandName): void {
+    if (!(AGENT_MODE_COMMANDS as readonly string[]).includes(command)) return;
+    const capability = this.adapter.capabilities.agent_mode;
+    if (capability === 'supported') return;
+    throw new NexusError('UNSUPPORTED_COMMAND', {
+      detail: `the ${this.adapter.provider} adapter does not support agent mode (${capability})`,
+    });
+  }
+
   private dispatch(
     command: AgentCommandName,
     args: AgentCommandArguments,
     commandId: string,
   ): Record<string, unknown> {
+    this.assertAgentModeSupported(command);
     switch (command) {
       case 'new_session':
         return this.newSession();

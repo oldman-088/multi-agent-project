@@ -26,8 +26,22 @@ export const MOCK_PAGE_HTML = `
   <header>
     <h1>Mock AI Provider</h1>
     <select id="repo-select"><option value="oldman-088/multi-agent-project" selected>repo</option></select>
+    <select id="failure-select" name="failure">
+      <option value="">none</option>
+      <option value="layout_change">layout change</option>
+      <option value="timeout">timeout</option>
+      <option value="error">error message</option>
+      <option value="session_expired">session expired</option>
+      <option value="rate_limited">rate limited</option>
+      <option value="tool_limit">tool-call limit</option>
+      <option value="manual_verification">manual verification</option>
+      <option value="captcha">captcha challenge</option>
+      <option value="login_wall">login wall</option>
+      <option value="terms_prompt">terms prompt</option>
+      <option value="page_reload">page reload mid-stream</option>
+    </select>
   </header>
-  <section id="transcript"><article class="assistant-reply" id="assistant-reply"></article></section>
+  <section id="transcript"><article class="assistant-reply" id="assistant-reply" data-role="assistant"></article></section>
   <div class="generating-spinner" id="generating-spinner" hidden>Generating…</div>
   <div class="session-expired-banner" id="session-expired-banner" hidden>expired</div>
   <div class="rate-limit-banner" id="rate-limit-banner" hidden>rate limited</div>
@@ -36,17 +50,18 @@ export const MOCK_PAGE_HTML = `
   <div class="manual-verification-wall" id="manual-verification-wall" hidden>verify</div>
   <div class="login-wall" id="login-wall" hidden>login</div>
   <div class="captcha-challenge" id="captcha-challenge" hidden>captcha</div>
+  <div class="terms-prompt" id="terms-prompt" hidden>terms</div>
   <footer>
     <textarea id="prompt-textarea"></textarea>
     <button id="send-button" type="button">Send</button>
     <button id="stop-button" type="button" hidden>Stop</button>
   </footer>
-      <section id="agent-mode" hidden>
-        <button id="keep-working-btn" type="button" hidden>Keep working</button>
-        <button id="create-pr-btn" type="button" hidden>Create PR</button>
-        <output id="pr-output" hidden></output>
-      </section>
-    </main>
+  <section id="agent-mode" hidden>
+    <button id="keep-working-btn" type="button" hidden>Keep working</button>
+    <button id="create-pr-btn" type="button" hidden>Create PR</button>
+    <output id="pr-output" hidden></output>
+  </section>
+</main>
 `;
 
 export function renderMockPage(): void {
