@@ -711,6 +711,10 @@ jobs:
           printf '%s' "${out}" | grep -q 'skipping migrations'
           echo ':: backend: NEXUS_RUN_MIGRATIONS=0 skips the upgrade step as documented'
 
+      - name: Exercise PostgreSQL backup/restore and TLS reverse proxy
+        if: ${{ hashFiles('scripts/check-production-smoke.sh') != '' && hashFiles('docker-compose.yml') != '' }}
+        run: bash scripts/check-production-smoke.sh
+
       # Every service's tail goes into an annotation, not only into the log: a
       # red `containers` job must be diagnosable from the check run itself. The
       # redaction masks `user:pass@` (the compose DB URL) before anything is
