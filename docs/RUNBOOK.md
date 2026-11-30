@@ -388,7 +388,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 
 ## 11. سجل التحقّق من هذا الكتاب (commands actually run)
 
-نُفِّذت على بيئة التسليم (Node 22.22.3 · Python 3.11.2 · بدون Docker) بعد تثبيت الاعتماديات؛ **حُدِّثت الأرقام أدناه في `AATM-6e3f6d2c` (2026-11-30)** بإعادة تشغيل كل فحص محلي مذكور، وأرقام مهمتَي CI تُقرأ من check runs لهذا الرأس لا من هذا الجدول:
+نُفِّذت على بيئة التسليم (Node 22.22.3 · Python 3.11.2 · بدون Docker) بعد تثبيت الاعتماديات؛ **حُدِّثت الأرقام أدناه في `AATM-6e3f6d2c` (2026-11-30)** بإعادة تشغيل كل فحص محلي مذكور، وأرقام CI تُقرأ من check runs المشار إليها أدناه لا من هذا الجدول:
 
 | الفحص | الأمر | النتيجة الفعلية |
 |---|---|---|
@@ -400,7 +400,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 | مُدقّق الوثائق | `node tests/ci/check-delivery-docs.mjs` | ✅ **56 passed, 0 failed** — البنية، أوامر npm، وجود المسارات، المنافذ/الصحة/المتغيّرات، تكوين الحاويات، وصراحة ادعاءات الخلفية في هذا الكتاب (فحص جديد في `AATM-6e3f6d2c`) |
 | تشغيل الواجهة | `npm run dev` | ✅ يخدم على `:3000` |
 | الحاويات | `docker --version` | ⛔ غير متوفر في بيئة التسليم (Node 22.22.3 · Python 3.11.2) — لذلك **لم يُنفَّذ** `docker compose up` محليًا في هذا التسليم؛ الإقلاع وفحوص الصحة مُنفَّذان في CI (مهمة `containers`) والنتيجة تُقرأ من check runs للرأس لا من هذا السطر |
-| إقلاع الكومة في CI | مهمة `containers` — `docker compose config` → `build` → `up -d` → انتظار `healthy` → `curl /api/health` | ✅ **نجحت** على رأس هذا التسليم: الصورتان تُبنَيان، والخدمات الثلاث `healthy`، و`/api/health` يردّ `status: ok` و`database: ok` مباشرة ومن خلال وكيل الواجهة، وPostgreSQL 16.16 بمخطط مُهاجَر (23 جدولًا في `public` مع `Running upgrade` في سجل الخلفية)، و`NEXUS_RUN_MIGRATIONS=0` يتخطى الترحيل فعلًا |
+| إقلاع الكومة في CI | مهمة `containers` — `docker compose config` → `build` → `up -d` → انتظار `healthy` → `curl /api/health` | ✅ **نجحت على رأس `dde4659`** (PR `#67`، run `46500009943` — مهمة `containers` ضمن 7 مهمات CI كلها `success`): الصورتان تُبنَيان، والخدمات الثلاث `healthy`، و`/api/health` يردّ `status: ok` و`database: ok` مباشرة ومن خلال وكيل الواجهة، وPostgreSQL 16 بمخطط مُهاجَر (أكثر من 20 جدولًا في `public` مع `Running upgrade` في سجل الخلفية)، و`NEXUS_RUN_MIGRATIONS=0` يتخطى الترحيل فعلًا — هذه عبارات فحص المهمة نفسها التي نجحت |
 | أول تشغيلَين للحاويات في CI | نفس المهمة | ⛔ **أحمر ثم أخضر**: الأول فشل بعد بناء ناجح، والثاني فشل بـ`EACCES: permission denied, open '/src/vite.config.ts.timestamp-….mjs'` — لأن مجلد عمل صورة الواجهة كان مملوكًا لـroot. سبب العطل يظهر الآن في `::error::` annotations لنفس المهمة، فلا يُشخَّص بالتخمين |
 | تكوين الحاويات (ثابت) | `python3 - <<'PY'` تحليل YAML + `tests/acceptance/test_container_config.py` | ✅ **36 فحصًا** (تُشغَّل مع `tests/acceptance/test_one_command_stack.py` الإضافي بـ 8 فحوص): الخدمات، المنافذ loopback-only، فحوص الصحة، `${VAR:?}` بلا أسرار، `.dockerignore` |
 | بناء الإنتاج | `npm run build` | ✅ `✓ built in 194ms`؛ المخرجات `frontend/dist/index.html` + أصلَين (JS ‏216.72 kB، CSS ‏5.14 kB) |
