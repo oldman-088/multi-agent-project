@@ -85,8 +85,12 @@ test.describe('Journey 11 — Connection Manager', () => {
     await page.getByTestId('start-pairing-button').click();
     const pairingCode = page.getByTestId('pairing-code-display');
     await expect(pairingCode).toBeVisible();
-    const code = (await pairingCode.textContent())?.trim() ?? '';
-    expect(code.length).toBeGreaterThanOrEqual(6);
+    // The display element carries the localized label next to the code
+    // ("Pairing code ABCD1234"), so the code itself is read from its own
+    // element — otherwise the label would be submitted as part of the code
+    // and the backend would refuse it (the code is at most 16 characters).
+    const code = (await page.getByTestId('pairing-code-value').textContent())?.trim() ?? '';
+    expect(code).toMatch(/^[A-Z0-9]{6,16}$/);
 
     await page.getByTestId('pairing-code-input').fill(code);
     await page.getByTestId('save-connection-button').click();

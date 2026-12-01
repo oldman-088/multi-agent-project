@@ -90,7 +90,12 @@ export function ConnectionsPage() {
         {pairingCode && (
           <p data-testid="pairing-code-display">
             <span>{t('pairingCodeLabel')}</span>{' '}
-            <span className="ltr-island" dir="ltr">{pairingCode}</span>
+            {/* The code itself is addressable on its own: the label is
+                localized, so a journey (or a screen reader) must be able to read
+                the one-time code without the label text around it. */}
+            <span className="ltr-island" dir="ltr" data-testid="pairing-code-value">
+              {pairingCode}
+            </span>
           </p>
         )}
 

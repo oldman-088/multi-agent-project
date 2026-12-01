@@ -233,7 +233,9 @@ async function openSocket(page: Page, url: string): Promise<void> {
   await page.evaluate(
     ({ bridgeUrl }) => {
       const w = window as unknown as { __bridge?: any };
-      w.__bridge = { inbox: [], waiters: [], closed: null };
+      // `received` keeps every frame the bridge ever sent, so a journey can
+      // assert on the whole conversation and not only on the frames it awaited.
+      w.__bridge = { inbox: [], waiters: [], closed: null, received: [] };
       const socket = new WebSocket(bridgeUrl);
       w.__bridge.socket = socket;
       socket.onmessage = (event: MessageEvent) => {
@@ -243,6 +245,7 @@ async function openSocket(page: Page, url: string): Promise<void> {
         } catch {
           frame = { type: '__unparseable__' };
         }
+        w.__bridge?.received?.push(frame);
         const waiter = w.__bridge?.waiters?.shift();
         if (waiter) {
           waiter(frame);
@@ -611,6 +614,30 @@ test.describe('Journey 13 — standalone bridge runner', () => {
     expect(alive.type, 'redaction never breaks the connection').toBe('HEARTBEAT_ACK');
     expect(JSON.stringify(alive), 'the ack echoes no page text').not.toContain(marker);
 
+    // The answer is the most sensitive text in the protocol: the page sends it
+    // in `RESPONSE`, and the bridge must never send it back — not to the page
+    // that produced it and not to the operational log (docs/PROTOCOL.md §10).
+    const replyMarker = `reply-${randomBytes(6).toString('hex')}`;
+    await sendFrame(page, {
+      type: 'RESPONSE',
+      response: {
+        request_id: request.request_id,
+        status: 'completed',
+        content: `the answer is ${replyMarker}`,
+        duration_ms: 7,
+      },
+    });
+    await sendFrame(page, { type: 'HEARTBEAT' });
+    const settled = await nextFrame(page);
+    expect(settled.type).toBe('HEARTBEAT_ACK');
+    const received = await page.evaluate(
+      () => (window as unknown as { __bridge?: any }).__bridge?.received ?? [],
+    );
+    expect(
+      JSON.stringify(received),
+      'the answer is never echoed back to the page that produced it',
+    ).not.toContain(replyMarker);
+
     const logs = await fetchJson(`http://127.0.0.1:${String(bridge.port)}/diagnostics/logs`);
     expect(logs.status).toBe(200);
     const payload = JSON.parse(logs.body) as { logs: Array<Record<string, unknown>> };
@@ -624,6 +651,11 @@ test.describe('Journey 13 — standalone bridge runner', () => {
       payload.logs.some((entry) => entry.event === 'client.error' && entry.response_length),
       'a client log line is recorded as a length, not as text',
     ).toBe(true);
+    expect(
+      payload.logs.some((entry) => entry.event === 'response.received' && entry.response_length),
+      'a reply is recorded as a length, not as text',
+    ).toBe(true);
     expect(logs.body, 'no prompt, page or log text is ever logged').not.toContain(marker);
+    expect(logs.body, 'no reply text is ever logged').not.toContain(replyMarker);
   });
 });

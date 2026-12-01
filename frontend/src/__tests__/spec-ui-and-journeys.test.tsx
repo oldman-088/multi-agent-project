@@ -264,6 +264,11 @@ describe('Integrated UI journeys across App shell', () => {
     expect(await screen.findByTestId('connections-heading')).toBeInTheDocument();
     await userEvent.click(screen.getByTestId('start-pairing-button'));
     expect(await screen.findByTestId('pairing-code-display')).toHaveTextContent('ABCD1234');
+    // The display element carries the localized label next to the code, so the
+    // code itself is addressable on its own: a journey (or a screen reader)
+    // must be able to read it without the label text around it.
+    expect(await screen.findByTestId('pairing-code-value')).toHaveTextContent('ABCD1234');
+    expect(screen.getByTestId('pairing-code-value').textContent?.trim()).toBe('ABCD1234');
     await userEvent.type(screen.getByTestId('pairing-code-input'), 'ABCD1234');
     await userEvent.click(screen.getByTestId('save-connection-button'));
     expect(await screen.findByTestId('device-row')).toHaveTextContent(/READY/);

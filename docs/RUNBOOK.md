@@ -307,7 +307,7 @@ docker compose ps                     # db + backend + frontend: healthy
 |---|---|---|---|
 | `validate` | ✅ دائمًا | `node tests/ci/check-ci-workflow.mjs` ثم `node tests/ci/check-delivery-docs.mjs` | لا تُعطَّل: بلا اعتماديات، Node built-ins فقط |
 | `typecheck` | ✅ | `npm ci` + `npx tsc --noEmit` | الخطوات مُقيَّدة بـ `hashFiles('tsconfig.json')` |
-| `check` | ✅ | `pip install -e ".[test]"` + `bash scripts/check.sh` | مُقيَّدة بـ `hashFiles('scripts/check.sh')` |
+| `check` | ✅ | `pip install -e ".[test,postgres]"` + `psycopg[binary]` + `bash scripts/check.sh` | مُقيَّدة بـ `hashFiles('scripts/check.sh')` |
 | `e2e` | ✅ (تنتظر `typecheck`) | detect → `npm ci` → تثبيت الخلفية → `playwright install` → `alembic upgrade head` → إقلاع الكومة + `npx playwright test` | **كل خطوة مُقيَّدة داخل الخطوة** بـ `steps.detect.outputs.*` |
 
 **نقطتان تشخيصيتان حاسمتان:**

@@ -224,6 +224,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[test,postgres]"
+          # The workflow slice (apps/backend) runs its claim/store/migration tests
+          # against the PostgreSQL service below, and SQLAlchemy's plain
+          # `postgresql://` URL uses the psycopg 3 driver — without it every one
+          # of those tests errors out with "No module named 'psycopg'" while the
+          # slice's own `postgres` extra (which declares it) is not installed by
+          # this job. The driver belongs to the job that runs the tests that need
+          # it (AGENTS.md E49), not to the runtime image.
+          pip install "psycopg[binary]>=3.1"
       - name: Probe the PostgreSQL service the parity check needs
         if: ${{ hashFiles('scripts/check.sh') != '' }}
         continue-on-error: true
