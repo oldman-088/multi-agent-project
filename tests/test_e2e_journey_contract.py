@@ -213,6 +213,31 @@ def test_no_journey_is_skipped() -> None:
         assert "test.fixme" not in source, f"{path.name} must not park a usage journey"
 
 
+def test_the_pairing_code_is_read_without_the_localized_label() -> None:
+    """The wizard shows the one-time code next to a localized label.
+
+    ``pairing-code-display`` therefore renders "Pairing code ABCD1234" (or its
+    Arabic/Persian equivalent). A journey that submits the text of that
+    element sends the label together with the code, and the backend refuses it
+    (``code`` is at most 16 characters), so the code has to be read from its own
+    element.
+    """
+    checked = 0
+    for path, source in _journey_sources().items():
+        if "pairing-code-display" not in source:
+            continue
+        checked += 1
+        assert "pairing-code-value" in source, (
+            f"{path.name} reads the pairing code from the display element; it must read "
+            "it from 'pairing-code-value' so the localized label is not submitted"
+        )
+        assert "pairing-code-display').textContent()" not in source, (
+            f"{path.name} must not submit the text of 'pairing-code-display' — it carries "
+            "the localized label next to the code"
+        )
+    assert checked, "at least one journey must drive the pairing wizard"
+
+
 # --------------------------------------------------------------------------- #
 # 2. The journeys speak the documented contract
 # --------------------------------------------------------------------------- #

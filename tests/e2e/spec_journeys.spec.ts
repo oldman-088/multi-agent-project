@@ -140,16 +140,35 @@ test.describe('Journey 2 — Connect a browser device (pairing)', () => {
     await expect(page.getByTestId('connections-heading')).toBeVisible();
     await expect(page.getByTestId('devices-list')).toBeVisible();
 
+    // The device list is shared with the other journeys and with the second
+    // Playwright project, so the device this journey pairs is identified by the
+    // id the backend hands back — never by its position in the list.
+    const before = await apiJson(
+      request,
+      'GET',
+      '/api/connections/browser/devices',
+      undefined,
+      token,
+    );
+    expect(before.ok, `GET /api/connections/browser/devices returned ${before.status}`).toBeTruthy();
+    const beforeIds = (Array.isArray(before.body) ? before.body : []).map(
+      (device) => (device as { id?: string }).id ?? '',
+    );
+
     await page.getByTestId('start-pairing-button').click();
     const pairing = page.getByTestId('pairing-code-display');
     await expect(pairing).toBeVisible();
-    const code = (await pairing.textContent())?.trim() ?? '';
-    expect(code.length).toBeGreaterThanOrEqual(6);
+    // The display element carries the localized label next to the code, so the
+    // code itself is read from its own element (the label would otherwise be
+    // submitted as part of the code and refused by the backend).
+    const code = (await page.getByTestId('pairing-code-value').textContent())?.trim() ?? '';
+    expect(code).toMatch(/^[A-Z0-9]{6,16}$/);
 
     await page.getByTestId('pairing-code-input').fill(code);
     await page.getByTestId('save-connection-button').click();
 
-    const deviceRow = page.getByTestId('device-row').first();
+    // The wizard appends the new device, so it is the last row.
+    const deviceRow = page.getByTestId('device-row').last();
     await expect(deviceRow).toBeVisible();
     await expect(deviceRow).toContainText(/READY|متصل/);
 
@@ -162,8 +181,11 @@ test.describe('Journey 2 — Connect a browser device (pairing)', () => {
     );
     expect(ok, `GET /api/connections/browser/devices returned ${status}`).toBeTruthy();
     const devices = Array.isArray(body) ? body : [];
-    expect(devices.length).toBeGreaterThan(0);
-    expect((devices[0] as { state?: string }).state).toMatch(/READY|CONNECTED/);
+    const paired = devices.filter(
+      (device) => !beforeIds.includes((device as { id?: string }).id ?? ''),
+    );
+    expect(paired.length, 'exactly one new device must be paired').toBe(1);
+    expect((paired[0] as { state?: string }).state).toMatch(/READY|CONNECTED/);
   });
 });
 
@@ -255,12 +277,22 @@ async function runChatJourney(
     lang === 'ar'
       ? 'أرسل رسالة [CALL_APPROVAL_TOOL: ملخص الجلسة]'
       : 'Send a message [CALL_APPROVAL_TOOL: session summary]';
+
+  // The chat conversation ("default") is shared with the earlier runs of this
+  // journey and with the second Playwright project, so assistant messages of
+  // previous runs are already on screen. The journey therefore waits for a NEW
+  // assistant message — the one the runtime writes when it parks on the
+  // approval wall — instead of the first one, and only then reads the events
+  // of the run it just started.
+  const assistantMessages = page.getByTestId('assistant-message');
+  const assistantMessagesBefore = await assistantMessages.count();
+
   await page.getByTestId('message-input').fill(prompt);
   await page.getByTestId('send-button').click();
 
-  await expect(page.getByTestId('assistant-message').first()).toBeVisible({
-    timeout: 15_000,
-  });
+  await expect
+    .poll(async () => await assistantMessages.count(), { timeout: 20_000 })
+    .toBeGreaterThan(assistantMessagesBefore);
 
   const runs = await apiJson(request, 'GET', '/api/runs', undefined, token);
   expect(runs.ok).toBeTruthy();
@@ -268,17 +300,24 @@ async function runChatJourney(
   expect(runList.length).toBeGreaterThan(0);
   const latestRun = runList[0]!;
 
-  const events = await apiJson(
-    request,
-    'GET',
-    `/api/runs/${latestRun.id}/events`,
-    undefined,
-    token,
-  );
-  expect(events.ok).toBeTruthy();
-  const eventTypes = (
-    Array.isArray(events.body) ? (events.body as Array<{ event_type: string }>) : []
-  ).map((e) => e.event_type);
+  // The event timeline grows while the run drives, so it is polled instead of
+  // being read once: a single read can observe a run that has only recorded
+  // its first three events.
+  const readEventTypes = async (): Promise<string[]> => {
+    const events = await apiJson(
+      request,
+      'GET',
+      `/api/runs/${latestRun.id}/events`,
+      undefined,
+      token,
+    );
+    expect(events.ok).toBeTruthy();
+    return (
+      Array.isArray(events.body) ? (events.body as Array<{ event_type: string }>) : []
+    ).map((e) => e.event_type);
+  };
+  await expect.poll(readEventTypes, { timeout: 20_000 }).toContain('agent.stream');
+  const eventTypes = await readEventTypes();
   expect(eventTypes).toContain('run.started');
   expect(eventTypes).toContain('agent.stream');
 
