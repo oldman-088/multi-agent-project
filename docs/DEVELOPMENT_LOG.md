@@ -462,3 +462,54 @@
 - **الحالة النهائية على CI:** بعد التصحيحين، تشغيل وظيفة `E2E (local frontend + backend)` على رأس هذا الفرع (`job/142213289471`) أعاد **88 passed (52.9s)** في مشروعَي `chromium` و`mobile-chrome` — أي أن Journey 13 مرّت في متصفح فعلي أربع مرات (مرّتان لكل مشروع) و0 إخفاق؛ ووظائف `Check script` و`TypeScript checks` و`QA checks` و`Accessibility + RTL/LTR screenshots` و`Containers` و`Validate CI workflow` كلها `pass`.
 - **تجربة أُجريت وتُخلِّي عنها (موثّقة لأنها كلّفت تشغيلَي CI):** حاولت استبدال `page.goto('/')` بصفحة فارغة مُلبّاة من `page.route` حتى لا تُحمّل حزمة الواجهة في رحلة بروتوكول. الإخفاق كان شاملًا وفي مكان واحد: المقبس لم يصل إلى `readyState === 1` إطلاقًا، فتجمّدت الاختبارات الثمانية في `waitForFunction` — تلبئة المستند عبر `route` تترك الصفحة بلا سياق تنقّل حقيقي يمكن منه فتح المقبس، وحجز النمط `**` كان يأسر ترقية WebSocket أيضًا. رُجِع إلى `page.goto('/')` (الشكل الأخضر في `22eb96e`) بدل تنقيح سبب لا تحتاجه الرحلة. العبرة المُسجَّلة: بوابة الاقتران في هذه الرحلة هي أصل الصفحة الحقيقي، لا شكل الواجهة.
 - **ملاحظة عن رحلة أخرى (لا تُنسَب إلى هذه المهمة):** في تشغيلين متتاليين (`job/142215596237` و`job/142219933418`) ظهرت الرحلة 11 في `tests/e2e/spec_connections_journey.spec.ts:34` كـ **flaky** في مشروع `chromium`: `expect(paired.length).toBe(1)` أعطى 0 («exactly one new device must be paired»)، ونجحت إعادة المحاولة، فأبلغت الوظيفة `pass` مع `87 passed + 1 flaky`. لم تظهر في تشغيل لاحق (`job/142234780970`: **88 passed، صفر flaky**) ولا في عشرة تشغيلات سابقة على `main`، ثم عادت في رأس تالٍ (`job/142438249100`: **87 passed + 1 flaky**) وهذه المرة في مشروع **`mobile-chrome`** لا `chromium`. مرورها بين المشروعين، ورأسٌ diffه وثائق فقط (`31ec479`)، يقطع بأنها غير متعلقة بهذه المهمة؛ الرحلة 13 لم تُسجَّل flaky ولا مرة واحدة في سبعة تشغيلات على هذا الفرع. لم تُمَسّ تلك الرحلة في هذا العمل، **ولا تُعزى إلى الرحلة 13**: `tests/e2e/spec_bridge_ws_journey.spec.ts` لا يحتوي ولا استدعاءً واحدًا إلى `/api/` ولا إلى منفذ الخلفية `127.0.0.1:8000` (`grep -c` = 0) — فهو لا يُنشئ ولا يستهلك جهازًا ولا رمز اقتران في قاعدة بيانات الاختبار، بل يخدم حالتَه في عمليته الخاصة. نقطة الهشاشة في الرحلة 11 نفسها: إنها تعدّ صفوف الأجهزة **الجديدة** بالفرق بين لقطتي `GET /api/connections/browser/devices`، فأي اختلاف في تلك اللقطتين (ترتيب/صفحة/تسابق رحلة أخرى على نفس المخزن المشترك) يظهر كانقاص عدد إلى 0. الصواب إصلاحه هناك: التحديد بمعرّف الجهاز العائد من `pair/complete` بدل عدّ الصفوف الجديدة — وهو خارج نطاق هذه المهمة لأنه تعديل رحلة مملوكة لغيرها. تُذكر هنا أيضًا لأن بوابة `retries: 1` في `playwright.config.ts` تخفي مثل هذا الارتجاج عن قارئ «النجاح» وحده.
+
+## جلسة 2026-11-29 — AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d
+
+### البيئة
+
+- المستودع `oldman-088/multi-agent-project`، فرع العمل `arena/3640d78b-multi-agent-project` مبني على `b49a8a76f032c61528346f4fd384972647e1b6cc` (رأس `main` الفعلي بعد `git fetch origin main` و`git pull --ff-only`).
+- **تسجيل انقطاع للشفافية (فحص التمهيد):** توقّع نصّ المهمة رأس `main` = `e90f2efa618e575698ccb1195f7049da2a60a976`، وهذا SHA **غير موجود** في المستودع إطلاقًا (`git cat-file -t` → unknown object، و`gh api repos/oldman-088/multi-agent-project/commits/e90f2efa…` → `422 No commit found`). `git ls-remote origin main` يؤكد أن رأس `main` هو `b49a8a76…` وهو نفسه أساس الفرع المُعلن في رسالة الجلسة. العمل أُنجز على الرأس الفعلي، والفارق مسجَّل هنا. (السجل نفسه يحوي الفارق نفسه في جلسات سابقة.)
+- Python 3.11.2 داخل `.venv` مع `pip install -e ".[test]"`؛ Node.js `v22.22.3`.
+
+### العمل والقرارات
+
+- أنشأت شريحة محرك المهام في `apps/backend/app/workflows/` على المسار الذي يحدّده `docs/SPEC.md` §10 (`apps/backend/app/…`): `validate_dag` (رفض الدورات مع إظهار الدورة نفسها (walk حتمي))، `claim_task` (مطالبة ذرّية بـ`UPDATE` شرطي واحد على SQLite وPostgreSQL مع `claim_token` يمنع الإكمال المزدوج)، و`run_workflow` (جدولة متوازية محدودة، إعادة محاولة بتراجع أُسّي، إعادة تخطيط، حدود صلب).
+- هذه الشريحة **مكتبة** لا تطبيق ثانٍ: لا مسارات HTTP ولا قاعدة بيانات ثانية؛ سلسلة ترحيلاتها مستقلة (`apps/backend/migrations/` بجدول إصدارات `workflows_alembic_version`). **لم تُمسّ** ترحيلات المنصة في `backend/alembic/` ولا عقود API المملوكة للعامل 1.
+- استكملت عمل PR #6 (المغلق) بإضافة ما كان ناقصًا في متطلبات SPEC:
+  - **ميزانية إعادة التخطيط** (`max_replans`): عند نفادها تُوقَف المهمة (`report.parked`) ويستمر التشغيل ببقية المهام (SPEC §14.4 «لا توقف المهمة»).
+  - **حدود إعادة التخطيط مطبَّقة بالرفض لا بالاستثناء**: خطة تتجاوز `max_tasks`، أو معرّف مكرّر، أو اعتماد على المهمة الفاشلة، أو DAG غير صالح ⇒ تُرفض إعادة التخطيط وتُوقَف المهمة مع تسجيل السبب؛ ولا تُمسّ حالة التشغيل الجارية (تُبنى الخطة البديلة في نسخة وتُتحقَّق قبل الاستبدال).
+  - **استراتيجية معطوبة** (ترمي استثناءً) ⇒ تُوقَف المهمة ولا يموت التشغيل.
+  - **توزيع العمال حسب الدور والقدرة** (`WorkerSpec`، `TaskSpec.required_roles/required_capabilities`): الأدوار بدائل والقدرات تراكمية، ومهمة لا يملك أي عامل صفتها تُلغى بذكر السبب وتستمر بقية المهام؛ ولكل عامل ميزانية محاولات خاصة.
+  - **حدّ التوازي** (`max_concurrency`) منفصلًا عن حدّ العمال (SPEC: «حدود على العمال والتوازي والوقت والخطوات»).
+  - **تحذير العقد المشترك** (`contract_warnings`): مهمة واجهة بلا عقد، أو واجهة وخادم بعقدين مختلفين ⇒ تحذير يسافر مع `report.warnings` بلا إيقاف التشغيل.
+  - **انتقال جديد في آلة الحالة** (`start_claim`: `claimed → running`) ليُسجَّل في المتجر الدائم أن المحاولة بدأت فعلًا.
+- ربطت الشريحة ببوابة الجودة: `scripts/check.sh` (ruff + ruff format + mypy strict + pytest على `apps/backend`)، و`backend/app/orchestrator/qa.py` (نطاق `orchestrator` صار يشمل الشريحة ⇒ مهمة CI `run_qa_checks` تغطّيها)، و`pytest.ini` (`pythonpath = apps/backend`).
+- حدّثت `tests/orchestrator/test_qa.py` لتطابق الأهداف الجديدة للبوابة (الأهداف نفسها هي التي تقرأها `qa.py` من `scripts/check.sh`).
+- أضفت `docs/WORKFLOWS.md` (توثيق الشريحة: الواجهة العامة، جدول الحدود الصلب، دلالات إعادة التخطيط والإيقاف، المطالبات الذرّية، التحذيرات، طريقة التشغيل).
+- ملفات جديدة: `apps/backend/{pyproject.toml,alembic.ini}`, `apps/backend/app/workflows/{__init__,circuit,claims,contracts,dag,errors,limits,models,scheduler,status,store,workers}.py`, `apps/backend/migrations/{env.py,script.py.mako,versions/0001_workflow_tasks.py}`, `apps/backend/tests/{__init__,conftest,test_circuit,test_claims,test_contracts,test_dag,test_limits,test_migrations,test_scheduler,test_store,test_workers}.py`, `docs/WORKFLOWS.md`.
+- مُعدَّل: `scripts/check.sh`, `pytest.ini`, `backend/app/orchestrator/qa.py`, `tests/orchestrator/test_qa.py`, `docs/DEVELOPMENT_LOG.md`.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `python -m pytest apps/backend/tests -q` | نجاح: **150 ناجحًا، 1 متخطّى** (خطاب بوابة ترحيلات PostgreSQL، وسبب التخطّي صريح في الاختبار). |
+| `bash scripts/check.sh` | نجاح كامل: ruff check + ruff format --check (110 ملفًا) + mypy strict (70 ملفًا) + pytest = **616 ناجحًا، 8 متخطّيين، 4 xfail**؛ `CHECK PASSED`. |
+| `python -m pytest tests/orchestrator tests/acceptance …` (بدون الشريحة) | 466 ناجحًا، 7 متخطّيين، 4 xfail ⇒ الشريحة تضيف 150 ناجحًا ومتخطّيًا واحدًا. |
+| `python -m backend.app.orchestrator --scope orchestrator` | نجاح: `QA PASSED` (ruff، format، mypy، tests). |
+| `node tests/ci/check-ci-workflow.mjs` | نجاح (دون تغيير في `ci.yml`). |
+| `node tests/ci/check-delivery-docs.mjs` | نجاح. |
+| `node tests/ci/check-required-docs.mjs` | نجاح. |
+| `node tests/ci/check-progress-report.mjs` | نجاح (لم تُعدَّل جداول الحالة ولا تقرير التقدّم). |
+
+### المشكلات والقيود المعروفة
+
+- `apps/backend/tests` لا يمكن أن تكون حزمة بلا `__init__.py`: أسماء `test_dag.py` و`test_scheduler.py` مكرّرة مع `tests/orchestrator/`، وpytest يرفض جمع وحدة باسمين متطابقين. أُضيف `apps/backend/tests/__init__.py` لتمييز أسماء الوحدات.
+- بوابة ترحيلات PostgreSQL في الشريحة تعمل فقط عند ضبط `NEXUS_TEST_POSTGRES_URL` (CI الحالي لا يشغّل خدمة postgres لهذه الشريحة) ⇒ تُخطَّى محليًا بسبب صريح. SQLite مغطّى بالكامل.
+- استرجاع التراجع (backoff) ينفَّذ داخل خيط المحاولة، فيبقى خيط العامل مشغولًا أثناء الانتظار؛ تغييره إلى جدولة مؤجَّلة على جانب المجدول عمل لاحق (سلوك مُغطّى باختبار).
+- الشريحة غير مربوطة بعد بواجهة المنصة (`backend/app/api/routes/…`) ولا بمحرّك الجدولة الأعلى؛ الربط عمل لاحق بمهمة مستقلة (لا تعديل على عقود العامل 1 في هذه المهمة).
+- `docs/IMPLEMENTATION_STATUS.md` و`docs/PROGRESS_REPORT.md` و`docs/ACCEPTANCE.md` لم تُعدَّل: جداولها تُغذّي بوابة `tests/ci/check-progress-report.mjs` بأرقام مُعاد حسابها، وتحديثها بتقرير جديد خارج نطاق هذه المهمة (وثائق التنسيق).
+
+### الخطوة التالية
+
+دفع الفرع `arena/3640d78b-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d]`، ثم انتظار مراجعة المدير ودمج PR عند خضراء CI. لا يُدمج PR من هذا الفرع بنفسه.

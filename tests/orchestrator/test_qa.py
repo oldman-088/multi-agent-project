@@ -171,10 +171,12 @@ class TestDefaultChecks:
             "pytest",
         )
         # Same slices and test targets the check script owns.
-        assert set(ruff[4:]) == {"orchestrator", "backend", "integrations", "tests"}
-        assert set(mypy[3:]) == {"orchestrator", "backend", "integrations"}
+        assert set(ruff[4:]) == {"orchestrator", "backend", "integrations", "apps/backend", "tests"}
+        assert set(mypy[3:]) == {"orchestrator", "backend", "integrations", "apps/backend/app"}
         assert set(tests[3:-1]) == {
             "tests/orchestrator",
+            # The workflow engine slice (apps/backend/app/workflows) and its suite.
+            "apps/backend/tests",
             "tests/acceptance",
             "tests/test_spec_conformance.py",
             "tests/test_spec_compliance.py",
@@ -213,11 +215,18 @@ class TestDefaultChecks:
     def test_orchestrator_scope_targets_the_deliverable_slice(self) -> None:
         checks = default_checks("orchestrator")
         ruff, fmt, mypy, tests = (check.argv for check in checks)
-        targets = {"backend/app/orchestrator", "tests/orchestrator"}
+        targets = {
+            "backend/app/orchestrator",
+            "tests/orchestrator",
+            # The workflow engine slice belongs to the orchestration scope:
+            # it is the workforce engine of docs/SPEC.md Phase 3.
+            "apps/backend/app",
+            "apps/backend/tests",
+        }
         assert set(ruff[4:]) == targets
         assert set(fmt[5:]) == targets
-        assert set(mypy[3:]) == {"backend/app/orchestrator"}
-        assert set(tests[3:-1]) == {"tests/orchestrator"}
+        assert set(mypy[3:]) == {"backend/app/orchestrator", "apps/backend/app"}
+        assert set(tests[3:-1]) == {"tests/orchestrator", "apps/backend/tests"}
 
     def test_unknown_scope_raises(self) -> None:
         with pytest.raises(ValueError, match="unknown scope"):

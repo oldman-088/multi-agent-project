@@ -13,9 +13,10 @@ Two scopes:
   and ``pytest`` over every Python slice. This is the scope an AATM worker
   runs programmatically before opening a pull request.
 * ``"orchestrator"`` — the same kinds of checks focused on the orchestration
-  slice (``backend/app/orchestrator`` and ``tests/orchestrator``): the fast,
-  task-scoped gate wired into CI as the ``run_qa_checks`` job. The
-  whole-repository gate remains the ``check`` job.
+  slice (``backend/app/orchestrator``, the workflow engine in
+  ``apps/backend/app/workflows`` and their tests): the fast, task-scoped gate
+  wired into CI as the ``run_qa_checks`` job.  The whole-repository gate
+  remains the ``check`` job.
 
 The function is dependency-injectable: pass ``checks`` to run an explicit list
 of :class:`QACommand` items instead of the defaults (used by the tests, and by
@@ -51,8 +52,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 #: Maximum characters of a check's combined output kept in the report.
 OUTPUT_TAIL_LIMIT = 2000
 
-_ALL_LINT_TARGETS: tuple[str, ...] = ("orchestrator", "backend", "integrations", "tests")
-_ALL_MYPY_TARGETS: tuple[str, ...] = ("orchestrator", "backend", "integrations")
+_ALL_LINT_TARGETS: tuple[str, ...] = (
+    "orchestrator",
+    "backend",
+    "integrations",
+    "apps/backend",
+    "tests",
+)
+_ALL_MYPY_TARGETS: tuple[str, ...] = ("orchestrator", "backend", "integrations", "apps/backend/app")
 
 
 def _all_pytest_targets_from_check_script() -> tuple[str, ...]:
@@ -96,9 +103,14 @@ def _all_pytest_targets_from_check_script() -> tuple[str, ...]:
     return matches[0]
 
 
-_ORCHESTRATOR_LINT_TARGETS: tuple[str, ...] = ("backend/app/orchestrator", "tests/orchestrator")
-_ORCHESTRATOR_MYPY_TARGETS: tuple[str, ...] = ("backend/app/orchestrator",)
-_ORCHESTRATOR_PYTEST_TARGETS: tuple[str, ...] = ("tests/orchestrator",)
+_ORCHESTRATOR_LINT_TARGETS: tuple[str, ...] = (
+    "backend/app/orchestrator",
+    "tests/orchestrator",
+    "apps/backend/app",
+    "apps/backend/tests",
+)
+_ORCHESTRATOR_MYPY_TARGETS: tuple[str, ...] = ("backend/app/orchestrator", "apps/backend/app")
+_ORCHESTRATOR_PYTEST_TARGETS: tuple[str, ...] = ("tests/orchestrator", "apps/backend/tests")
 
 
 @dataclass(frozen=True)
