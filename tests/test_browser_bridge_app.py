@@ -687,6 +687,67 @@ def test_page_text_and_secrets_never_reach_the_operational_logs() -> None:
         assert tab.agent_page_state == "generating"
 
 
+def test_the_answer_is_never_echoed_back_and_never_reaches_the_log() -> None:
+    """The reply is the most sensitive text the protocol carries.
+
+    The page sends it in ``RESPONSE``; the runner folds it into the queue and
+    releases the waiting caller. It is never sent back to the socket, and the
+    operational log may only carry its length (docs/PROTOCOL.md §10: the bridge
+    records identifiers, lengths, durations and states — never prompt or reply
+    content).
+    """
+
+    answer = "sk-live-answer-secret-0123456789"
+    bridge, device_id, credential = paired_bridge()
+    client = TestClient(create_app(bridge))
+    with client, client.websocket_connect("/ws/bridge", headers={"Origin": ORIGIN}) as socket:
+        authenticate(socket, device_id, credential)
+        socket.send_json(
+            {
+                "protocol_version": "1.0",
+                "type": "ENQUEUE",
+                "prompt": "a prompt the page has to answer",
+                "idempotency_key": "idem-answer",
+            }
+        )
+        delivered = [socket.receive_json(), socket.receive_json()]
+        request_id = next(
+            frame["request_id"] for frame in delivered if frame["type"] == "SEND_MESSAGE"
+        )
+        socket.send_json(
+            {
+                "protocol_version": "1.0",
+                "type": "RESPONSE",
+                "response": {
+                    "request_id": request_id,
+                    "status": "completed",
+                    "content": answer,
+                    "duration_ms": 7,
+                },
+            }
+        )
+        # The next frame the runner sends is the heartbeat acknowledgement: the
+        # settled answer is not echoed back to the page that produced it.
+        socket.send_json({"protocol_version": "1.0", "type": "HEARTBEAT"})
+        frames: list[dict[str, Any]] = []
+        while True:
+            frame = socket.receive_json()
+            frames.append(frame)
+            if frame["type"] == "HEARTBEAT_ACK":
+                break
+        assert answer not in json.dumps(frames)
+
+        logs = wait_for_state(
+            bridge.operational_logs,
+            lambda entries: any(item["event"] == "response.received" for item in entries),
+        )
+        assert answer not in json.dumps(logs)
+        assert any(item.get("response_length") == len(answer) for item in logs)
+
+        tab = bridge_tab(bridge, device_id)
+        assert answer not in json.dumps(list(tab.events))
+
+
 def test_a_live_socket_carries_the_prompt_and_the_answer_end_to_end() -> None:
     """`send_prompt` -> SEND_MESSAGE -> ACK -> RESPONSE -> normalized response."""
 
