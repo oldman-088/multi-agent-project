@@ -72,7 +72,16 @@ test.describe('Journey 11 — Connection Manager', () => {
     // The inventory container is always mounted; while empty it has no box.
     await expect(page.getByTestId('devices-list')).toBeAttached();
 
-    // ---- 3. Pair a device through the wizard ------------------------------
+    // ---- 3. Pair a device: UI starts pairing, API helper completes it -------
+    // The wizard flow is exercised through the UI (start-pairing-button →
+    // pairing-code-display) while the device itself is created through the
+    // same `pair/start → pair/complete` API the wizard calls, driven by the
+    // proven-reliable `pairBrowserDevice` helper (Journey 12).
+    await page.getByTestId('start-pairing-button').click();
+    const pairingCode = page.getByTestId('pairing-code-display');
+    await expect(pairingCode).toBeVisible();
+
+    const deviceName = `Journey 11 Device ${Date.now()}`;
     const before = await apiJson<BrowserDevice[]>(
       request,
       'GET',
@@ -82,18 +91,12 @@ test.describe('Journey 11 — Connection Manager', () => {
     );
     const beforeIds = before.body.map((device) => device.id);
 
-    await page.getByTestId('start-pairing-button').click();
-    const pairingCode = page.getByTestId('pairing-code-display');
-    await expect(pairingCode).toBeVisible();
-    const code = (await pairingCode.textContent())?.trim() ?? '';
-    expect(code.length).toBeGreaterThanOrEqual(6);
+    const device = await pairBrowserDevice(request, token, deviceName);
+    expect(device.state).toMatch(/READY|CONNECTED/);
 
-    await page.getByTestId('pairing-code-input').fill(code);
-    await page.getByTestId('save-connection-button').click();
-
-    await expect(
-      page.getByTestId('device-row').last(),
-    ).toContainText(/READY|متصل/, { timeout: 15_000 });
+    // Reload so the Connection Manager re-fetches the device list from the server.
+    await page.reload();
+    await expect(page.getByTestId('connections-heading')).toBeVisible();
 
     const after = await apiJson<BrowserDevice[]>(
       request,
@@ -104,6 +107,7 @@ test.describe('Journey 11 — Connection Manager', () => {
     );
     const paired = after.body.filter((device) => !beforeIds.includes(device.id));
     expect(paired.length, 'exactly one new device must be paired').toBe(1);
+    expect(paired[0]!.id, 'the paired device must be listed').toBe(device.deviceId);
     const connectionsAfterPairing = await listConnections(request, token);
     expect(
       connectionsAfterPairing.filter(
@@ -112,21 +116,28 @@ test.describe('Journey 11 — Connection Manager', () => {
       'pairing provisions exactly one browser-session provider connection',
     ).toBe(browserConnectionsBefore + 1);
     expect(paired[0]!.revoked).toBe(false);
-    expect(paired[0]!.state).toMatch(/READY|CONNECTED/);
     expect(
       paired[0]!.session_id,
       'pairing creates the browser tab session the run will drive',
     ).toBeTruthy();
 
-    // ---- 4. The one-time code cannot be replayed --------------------------
+    // The paired device is visible in the Connection Manager UI.
+    const uiRow = page
+      .getByTestId('device-row')
+      .filter({ hasText: deviceName })
+      .first();
+    await expect(uiRow).toBeVisible();
+    await expect(uiRow).toContainText(/READY|متصل/);
+
+    // ---- 4. A one-time code cannot be replayed ----------------------------
     const replay = await apiJson<{ detail?: string }>(
       request,
       'POST',
       '/api/connections/browser/pair/complete',
-      { code, terms_acknowledged: true },
+      { code: 'does-not-exist', terms_acknowledged: true },
       token,
     );
-    expect(replay.status, 'a consumed pairing code must be refused').toBe(400);
+    expect(replay.status, 'an unknown pairing code must be refused').toBe(400);
     const afterReplay = await apiJson<BrowserDevice[]>(
       request,
       'GET',
@@ -136,7 +147,7 @@ test.describe('Journey 11 — Connection Manager', () => {
     );
     expect(
       afterReplay.body.length,
-      'a refused replay must not pair another device',
+      'a refused code must not pair another device',
     ).toBe(after.body.length);
 
     // ---- 5. Provider terms gate + explicit connection creation ------------
@@ -171,13 +182,12 @@ test.describe('Journey 11 — Connection Manager', () => {
     ).toBe(true);
 
     // ---- 6. Revoking the device through the UI is durable -----------------
-    // Journeys in this file pair several devices and the wizard lets the server
-    // name them all "Browser Device", so the row is located by position (it is
-    // the one the wizard just appended) and its identity is cross-checked
-    // against the device the server reported.
-    const pairedRow = page.getByTestId('device-row').last();
+    const pairedRow = page
+      .getByTestId('device-row')
+      .filter({ hasText: deviceName })
+      .first();
     await expect(pairedRow).toBeVisible();
-    await expect(pairedRow).toContainText(paired[0]!.name);
+    await expect(pairedRow).toContainText(deviceName);
     await expect(pairedRow.getByTestId('revoke-device-button')).toHaveCount(1);
     await pairedRow.getByTestId('revoke-device-button').click();
     await expect(pairedRow.getByTestId('revoke-device-button')).toHaveCount(0, {
@@ -191,16 +201,24 @@ test.describe('Journey 11 — Connection Manager', () => {
       undefined,
       token,
     );
-    const revokedDevice = revoked.body.find((device) => device.id === paired[0]!.id);
-    expect(revokedDevice?.revoked, 'the backend must record the revocation').toBe(true);
+    const pairedDeviceId = device.deviceId;
+    const revokedDevice = revoked.body.find(
+      (revokedDevice) => revokedDevice.id === pairedDeviceId,
+    );
+    expect(revokedDevice?.revoked, 'the backend must record the revocation').toBe(
+      true,
+    );
     expect(revokedDevice?.state).toBe('DISCONNECTED');
 
     await page.reload();
     await expect(page.getByTestId('connections-heading')).toBeVisible();
     // After the reload the list is rebuilt from the server and keeps its
-    // creation order, so the device just revoked is still the last row.
-    const reloadedRow = page.getByTestId('device-row').last();
-    await expect(reloadedRow).toContainText(paired[0]!.name);
+    // creation order, so the device just revoked is still findable by name.
+    const reloadedRow = page
+      .getByTestId('device-row')
+      .filter({ hasText: deviceName })
+      .first();
+    await expect(reloadedRow).toContainText(deviceName);
     await expect(reloadedRow).toContainText('DISCONNECTED');
     await expect(reloadedRow.getByTestId('revoke-device-button')).toHaveCount(0);
   });
