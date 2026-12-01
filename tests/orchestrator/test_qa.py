@@ -200,6 +200,13 @@ class TestDefaultChecks:
             # CI `e2e` job; this module is the always-run contract gate that keeps
             # their endpoints, hosts and CI wiring honest.
             "tests/test_e2e_journey_contract.py",
+            # Production guards: OpenAPI export, production secret barrier and
+            # environment-tuned session-cookie Secure flag (AATM-4084c396).
+            "tests/test_production_guards.py",
+            # OpenAPI contract export and drift check (AATM-c41203d0).
+            "tests/test_openapi.py",
+            # Production configuration guards (AATM-c41203d0).
+            "tests/test_config_guards.py",
         }
         assert tests[-1] == "-q"
 

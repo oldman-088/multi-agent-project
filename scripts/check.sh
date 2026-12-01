@@ -111,7 +111,10 @@ if [[ "$MODE" == "all" || "$MODE" == "tests" ]]; then
   # `tests/test_e2e_journey_contract.py` is the always-run contract gate for the
   # browser journeys in `tests/e2e/` (they themselves only run in the CI `e2e`
   # job): it pins their endpoints to the documented API and their wiring to CI.
-  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity + deployment upgrade/rollback + E2E journey contract)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_deployment_upgrade_rollback.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py tests/test_e2e_journey_contract.py -q
+  #
+  # Production guards, OpenAPI export and configuration guards (AATM-c41203d0):
+  # `tests/test_production_guards.py`, `tests/test_openapi.py`, `tests/test_config_guards.py`.
+  run "pytest (orchestrator + acceptance + spec/deployment + bridge + black-box compliance + userscript contract + i18n/accessibility + provider routing + PostgreSQL parity + deployment upgrade/rollback + E2E journey contract + production guards + openapi + config guards)" "$PYTHON" -m pytest tests/orchestrator tests/acceptance tests/test_spec_conformance.py tests/test_spec_compliance.py tests/test_deployment_config.py tests/test_deployment_upgrade_rollback.py tests/test_browser_bridge_app.py tests/test_userscript_bundle.py tests/test_i18n_accessibility.py tests/test_provider_routing.py tests/test_postgres_parity.py tests/test_e2e_journey_contract.py tests/test_production_guards.py tests/test_openapi.py tests/test_config_guards.py -q
 fi
 
 echo "CHECK PASSED"

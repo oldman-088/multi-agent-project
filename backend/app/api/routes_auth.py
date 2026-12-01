@@ -72,6 +72,9 @@ class AddMemberRequest(BaseModel):
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
+    # The Secure flag is only set in production so cookies travel over HTTPS
+    # there, while local development (HTTP) keeps working without it.
+    settings = get_settings()
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
@@ -79,6 +82,7 @@ def _set_session_cookie(response: Response, token: str) -> None:
         samesite="lax",
         path="/",
         max_age=86_400,
+        secure=settings.env == "production",
     )
 
 
