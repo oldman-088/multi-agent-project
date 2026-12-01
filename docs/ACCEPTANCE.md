@@ -116,3 +116,31 @@ acceptance lock in `tests/ci/check-progress-report.mjs` stays meaningful.
 | CI Workflow Guard | `node tests/ci/check-ci-workflow.mjs` | `31 passed, 0 failed` |
 | Delivery & Runbook Guard | `node tests/ci/check-delivery-docs.mjs` | `60 passed, 0 failed` |
 | Browser Playwright E2E (`chromium` + `mobile-chrome`) | `.github/workflows/ci.yml` `e2e` job (`npx playwright test`) | `80 passed` in GitHub Actions CI (run `46493415219`, job `E2E (local frontend + backend)`) against live `uvicorn` + `vite` + SQLite WAL, covering the 9 core journeys and the 9 usage journeys in `tests/e2e/spec_*_journey.spec.ts` across both projects. The local sandbox has no Chromium binary, so browser execution is evidenced by CI only |
+
+### 5.1 Re-measurement at head `bc299a42` (2026-12-01, `AATM-069b35f2`)
+
+The rows above are the historical 2026-11-29 record and are kept verbatim. The table
+below is the figure the current `docs/PROGRESS_REPORT.md` quotes; it was re-measured by
+actually running each command in this session, not copied from any earlier session.
+
+| Gate | Command | Result at this head |
+| --- | --- | --- |
+| Full Python quality gate | `bash scripts/check.sh` | **`CHECK PASSED`** — ruff `All checks passed!`, `127 files already formatted`, mypy `no issues found in 76 source files`, pytest **`789 passed, 11 skipped, 4 xfailed`** |
+| Frontend unit/contract/i18n suite | `npx vitest run` | **`141 tests passed` in `14 test files`** |
+| TypeScript strict check | `npx tsc --noEmit` | `0 errors` |
+| Userscript bundle suite | `npm run test:userscript` | **`155 tests passed` in `9 test files`** |
+| Production bundle | `npm run build` | `Built cleanly` (JS 220.95 kB, CSS 5.14 kB) |
+| Required-docs guard | `node tests/ci/check-required-docs.mjs` | **`53 passed, 0 failed`** |
+| Delivery/Runbook guard | `node tests/ci/check-delivery-docs.mjs` | **`54 passed, 0 failed`** |
+| Progress-report guard | `node tests/ci/check-progress-report.mjs` | **`107 passed, 0 failed`** |
+| CI workflow guard | `node tests/ci/check-ci-workflow.mjs` | `50 passed, 0 failed` |
+| a11y baseline inventory | `node tests/ci/check-a11y-snapshots.mjs` | `29 passed, 0 failed` |
+| i18n/a11y gate | `node tests/ci/check-i18n-gate.mjs` | `37 passed, 0 failed` |
+| Playwright collection | `npx playwright test --list` | **`88 tests in 8 files`** (44 cases × `chromium` + `mobile-chrome`) |
+| Browser E2E execution | `npx playwright test` | **NOT RUN locally** — Chromium download fails in this sandbox (network allow-list). CI evidence: the `e2e` job at `bc299a4` is **red**; 86 of 88 tests pass and Journey 11 (`tests/e2e/spec_connections_journey.spec.ts`) fails in both projects with `exactly one new device must be paired` |
+| Container stack | `docker compose config` | **NOT RUN locally** — no Docker in this sandbox; evidenced by the `containers` CI job |
+
+The recorded skips are never counted as passes: 8 PostgreSQL-parity skips carry
+`NEXUS_TEST_POSTGRES_URL is not set`, 1 carries `'NEXUS_TEST_POSTGRES_URL' is set but the
+asyncpg driver is missing` (the `postgres` extra is not installed in this venv), and 1
+carries `NEXUS_BASE_URL is not set; no live backend to probe (recorded skip)`.

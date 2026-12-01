@@ -38,6 +38,10 @@
 - `npm run build` لم يُشغّل في هذه الجلسة؛ CI job `typecheck` يشغّله.
 - بعض النصوص الإنجليزية مضمّنة في الصفحات (`Loading agents…`, `Retry`) وليست في القاموس؛ لم أترجمها لأن ذلك خارج نطاق هذه المهمة، والفحص الآلي لا يفشل عليها.
 
+- **نتيجة CI الفعلية على رأس هذا الفرع (`a5b4cc2`، run `46604703634`): 6 خضراء و1 حمراء.**
+  - `Check script (quality gate)` → **`pass`** (2m27s) بعد إصلاحَي العقد و`psycopg`. هذا هو الفرق القابل للقياس الذي يبرّر الإصلاحين.
+  - `E2E (local frontend + backend)` → **`fail`** (2m07s)، والشرح (`annotations`) يعطي **نفس** الرحلة 11 بنفس النص `Error: exactly one new device must be paired` وبنفس العدد `2 failed` (مشروعان). أي أن العيب لم يتغيّر ولم يتفاقم.
+
 ### الخطوة التالية
 
 تشغيل `npm run build` محليًا، ثم دفع الفرع وفتح PR واحد إلى `main` بعنوان يبدأ بمعرّف المهمة. لا تدمج PR من هذا الفرع.
@@ -513,3 +517,67 @@
 ### الخطوة التالية
 
 دفع الفرع `arena/3640d78b-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d]`، ثم انتظار مراجعة المدير ودمج PR عند خضراء CI. لا يُدمج PR من هذا الفرع بنفسه.
+
+## جلسة 2026-12-01 — AATM-069b35f2-4086-49aa-89ed-aa86cacfa76e
+
+### البيئة
+
+- النظام: Linux x86_64 · Python `3.11.2` (`.venv` من `pip install -e ".[test]"`) · Node `v22.22.3` · npm `10.9.8`.
+- الفرع: `arena/0c8f6464-multi-agent-project`، أساسه `bc299a42db4240c4a43e2cc0f31e663dc51713dc` على `main` (دمج PR #53).
+- **لا Docker ولا متصفحات Playwright** في هذه الساندبوكس: `npx playwright install chromium` يفشل (`Failed to download Chrome for Testing`, network allow-list). لذلك لا E2E ولا حاويات محليًا، والدليل من CI فقط — مسجَّل صراحةً ولا يدّعيه أي ملف.
+- **انقطاع فحص التمهيد (للمرة الثالثة في المستودع):** توقّع AATM رأس `main` = `e90f2efa618e575698ccb1195f7049da2a60a976`، والرأس الفعلي بعد `git fetch origin main` + `git checkout -B main origin/main` + `git pull --ff-only origin main` + `git rev-parse HEAD` = `bc299a42db4240c4a43e2cc0f31e663dc51713dc`. الـSHA المتوقَّع **غير موجود**: `git cat-file -t e90f2efa…` → `fatal: could not get object info`. سُجِّل الانقطاع ولم يُصنَع الأساس (لا reset ولا force-push).
+
+### العمل والقرارات
+
+- **إعادة بناء `docs/DELIVERY.md` بالكامل.** النسخة السابقة كانت تدّعي أن `backend/` غير موجود وأن 15 وثيقة `[pending]` — وكل ذلك باطل منذ PR #21/#22/#23. لم أحفظ أي جدول تاريخي منها لأن كل جدول كان يحمل ادعاءً باطلًا؛ الوثيقة الجديدة 10 أقسام: ملخّص، 21 قطعة مُسلَّمة بدليل قابل للتكرار، غير المُسلَّم، خطة نشر بـ12 خطوة، متطلبات تشغيلية، توافق الحاويات، الفحص النهائي، المخاطر، قائمة القبول، الخلاصة.
+- **إعادة بناء جداول `docs/IMPLEMENTATION_STATUS.md`.** 24 صف شريحة + 9 صفوف وثائق، كلها مُعاد قياسها على هذا الرأس. التغييرات الحقيقية: «OpenAPI export» من `Not started` إلى `Complete` (49 مسارًا ملتزمًا + `tests/test_openapi.py`)؛ «فريق برمجي كامل» من `Not started` إلى `Partial` (DAG/جدولة/مهام ذرّية مُختبَرة، لكن `gh pr create`/`worktree` = 0 مطابقة)؛ «وثائق §11 الأخرى» من `Not started` إلى `Complete` (السبع وثائق موجودة)؛ فصل الصف المدمج «Desktop/Electron + MCP + schedules» إلى صفّين مستقلين لأن كليهما `Not started` لكن بنطاقين مختلفين. «توزيع/نشر production» بقي `Not started` عمدًا رغم تسليم كومة الحاويات، لأن النشر الإنتاجي (TLS/registry/backup) غير منفَّذ.
+- **إعادة بناء `docs/PROGRESS_REPORT.md`.** المقام من 30 إلى 33 صفًّا، والنسبة من 72% إلى **76%** (25 من 33 نقطة)، والمتبقي **24%** (8 نقاط). كل رقم مُشتق من الجداول لا مُدخل يدويًا. أُضيف §4.1 يشرح سطرًا بسطر ما تغيّر ولماذا، و§8.2 يوثّق **وظيفتي CI الحمراوين** بدل ادّعاء خضرة، و§9.1 يسجّل حدود القياس (سجلات CI الخام غير قابلة للتنزيل: `results-receiver.actions.githubusercontent.com` خارج الشبكة المسموحة، فأسباب الفشل مأخوذة من `annotations`).
+- **قياس المنظور الثاني (القبول) والثالث (المراحل) بلا تغيير في المدخلات:** القبول 94% (25.5/27 من `docs/ACCEPTANCE.md §2/§3`)، والمراحل من 31% إلى **38%** لأن P4 انتقل من `Not started` إلى `Partial` بإدماج PR #53 (13 وحدة في `apps/backend/app/workflows/` + 150 اختبارًا + `docs/WORKFLOWS.md`).
+- **إصلاح دريفت عقد OpenAPI — هذا هو السبب الفعلي لاحمرار مهمة `check` في CI.** `backend/openapi.json` الملتزم كان أقدم من الكود: `description` ناقص على `/api/agents` و`/api/conversations/{conversation_id}/messages`، و`operationId` قديم `send_message_…` بدل `send_chat_message_…`، و`tags: [runs, conversations]` بدل `[conversations, chat]`، و`summary: Send Message` بدل `Send Chat Message`. أُعيد التوليد بـ`.venv/bin/python scripts/export_openapi.py` (49 مسارًا) ونُسخ إلى `docs/openapi.json` ليبقى الملفان متطابقين. أُعيد إنتاج العطل محليًا أولًا (`FAILED tests/test_openapi.py::test_exported_openapi_matches_live_app`) ولم يُخمَّن.
+- **إصلاح السبب الثاني لاحمرار مهمة `check` — تبعية `psycopg` ناقصة (كشفه CI بعد إصلاح عقد OpenAPI).** بعد إصلاح العقد ظهرت المهمة حمراء بـ`ModuleNotFoundError: No module named 'psycopg'` في `apps/backend/tests/test_claims.py` (20 اختبارًا)، والخطأ **موجود على `bc299a4` أيضًا** لكنه مطمور تحت إخفاق العقد. الجذر: حزمة `postgres` في `pyproject.toml` كانت `["asyncpg>=0.29.0"]` وحدها، بينما SQLAlchemy 2.1 يحل `postgresql://` إلى **`psycopg` v3** (لا `psycopg2`) — تحقق مباشر: `create_engine("postgresql://…").dialect.import_dbapi().__name__` → `psycopg` — و`apps/backend/migrations/env.py` يعيد كتابة الرابط إلى `postgresql+psycopg://`. أُضيف `psycopg[binary]>=3.1` إلى الحزمة، وهو نفس ما يعتمده `apps/backend/pyproject.toml` أصلًا. **لماذا لم يظهر محليًا:** بلا `NEXUS_TEST_POSTGRES_URL` يستخدم `apps/backend/tests/conftest.py` SQLite فلا يُحمَّل سائق؛ لذلك فُحص الإصلاح بمسارين: `pytest apps/backend/tests/test_claims.py` → **20 نجحت**، ثم نفس الملف مع `NEXUS_TEST_POSTGRES_URL` مضبوطًا → اختفى `ModuleNotFoundError` ووصل الاستيراد إلى `psycopg.Connection` (فشل الاتصال فقط لأن الساندبوكس بلا خادم PostgreSQL، وهو خارج نطاق ما يمكن التحقق منه هنا).
+- **تشخيص احمرار `e2e` — ولم أصلحه (خارج نطاق مهمة توثيقية).** `gh api repos/…/check-runs/142448093396/annotations` أعطى الفشل الوحيد: الرحلة 11 `tests/e2e/spec_connections_journey.spec.ts:106` في المشروعين بـ`Error: exactly one new device must be paired`. أي **86/88** خضراء. PR #74 (`AATM-dabc8565`) مفتوح ويعالج هذا العيب. الوثائق تذكره كعيب قائم ولا تصف الرحلات بأنها خضراء.
+- **تحديث `tests/ci/check-progress-report.mjs` — إزالة تجميد البوابة على لقطة واحدة.** كانت البوابة تُثبِّت خمسة أدبيات من لقطة 2026-11-29: `72%` و`28%` نصًّا، و`measurement_head` محددًا بـSHA واحد، و`mergedKnown` = 8 أرقام PR بالضبط، و`openKnown` = 15 رقمًا بالضبط، و`ci_jobs_green === 4`. النتيجة أن **كل قياس صادق** كان يُفشل CI، والسبيل الوحيد لإبقائه أخضر هو تعديل البوابة نفسها — وهو ضغط في الاتجاه الخاطئ لتقرير أدلة. استُبدلت بأفحوص قابلة للتحقق offline بـNode فقط (AGENTS.md E49، بلا `gh` وبلا شبكة): النسب تُقارَن بكتلة `facts` المشتقة من الجداول؛ SHA يجب أن يكون 40 حرفًا ويظهر في النص خارج كتلة `facts` (فحص `includes` وحده كان أجوف)؛ جداول PR يجب أن تكون فريدة ومتمايزة ومتصاعدة وكل صف مدمج يحمل commit وتاريخًا؛ `ci_jobs_green` يُقارَن بعدد الوظائف التي يعلنها `ci.yml` فعلًا (7). **الفحص الجديد أشدّ لا أرخى**: يُثبت فشله على أربع حالات انحراف (انظر «الاختبارات»).
+- **إضافة `§5.1` إلى `docs/ACCEPTANCE.md`** بأرقام القياس الفعلية (14 أمرًا بنتائجه)، مع إبقاء §5 التاريخي كما هو؛ بوابة `check-progress-report.mjs` تشترط أن تكون الأرقام المقتبسة مسجَّلة في `docs/ACCEPTANCE.md` أو في هذا السجل، فلم يكن بدًّا من تسجيلها في مصدر أساسي.
+- **لم أعدّل** `docs/ORCHESTRATION.md` §5.1 ولا `docs/ACCEPTANCE.md` §2/§3: الأول عقد سجل مهام مملوك لمهمة أخرى، والثاني مدخل تحتسبه البوابة. الفجوتان موثَّقتان كنصوص في `docs/PROGRESS_REPORT.md §3.2` و§5.1 مع توصية بتصحيحهما.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `bash scripts/check.sh` | **`CHECK PASSED`** — ruff `All checks passed!`، `127 files already formatted`، mypy `no issues found in 76 source files`، pytest **789 passed, 11 skipped, 4 xfailed** في 77.82s (ثم أُعيد بعد إصلاح `psycopg`: `CHECK PASSED` مرة أخرى) |
+| `pytest apps/backend/tests/test_claims.py` | **20 passed** على مسار SQLite (كان يُفشل مهمة `check` في CI بـ`ModuleNotFoundError: 'psycopg'`) |
+| نفس الملف مع `NEXUS_TEST_POSTGRES_URL` مضبوطًا | `ModuleNotFoundError` **اختفى**؛ الاستيراد وصل إلى `psycopg.Connection` (فشل اتصال فقط، لا خادم PostgreSQL في الساندبوكس) |
+| `npx vitest run` | **141 passed / 14 ملفًا** |
+| `npx tsc --noEmit` | exit 0، بلا مخرجات |
+| `npm run build` | نجاح: JS 220.95 kB (gzip 69.80) · CSS 5.14 kB |
+| `npm run test:userscript` | **155 passed / 9 ملفات** |
+| `node tests/ci/check-delivery-docs.mjs` | **54 passed, 0 failed** |
+| `node tests/ci/check-required-docs.mjs` | **53 passed, 0 failed** |
+| `node tests/ci/check-progress-report.mjs` | **113 passed, 0 failed** |
+| `node tests/ci/check-ci-workflow.mjs` | **50 passed, 0 failed** |
+| `node tests/ci/check-a11y-snapshots.mjs` | **29 passed, 0 failed** |
+| `node tests/ci/check-i18n-gate.mjs` | **37 passed, 0 failed** |
+| `npx playwright test --list` | **88 tests in 8 files** (44 حالة × `chromium`/`mobile-chrome`) |
+| `npx playwright test` | **لم يُنفَّذ** — تنزيل Chromium يفشل في الساندبوكس؛ الدليل من CI فقط |
+| `docker compose config` | **لم يُنفَّذ** — لا Docker في الساندبوكس؛ الدليل من مهمة `containers` |
+| `.venv/bin/python scripts/export_openapi.py` | `wrote …/backend/openapi.json (49 paths)` |
+| حقن انحراف: قلب صف `Complete`→`Partial` | البوابة **فشلت بـ6 إخفاقات** (النقاط/النسب/المتبقي) — ثم استُرجعت الحالة |
+| حقن انحراف: `slices_weighted_pct=95` مفبرك | **إخفاقان** (البوابة تعيد الحساب من الجدول) — ثم استُرجعت الحالة |
+| حقن انحراف: `measurement_head` بأصفار | **إخفاق واحد** — ثم استُرجعت الحالة |
+| حقن انحراف: `ci_jobs_green=4` بينما `ci.yml` يعلن 7 | **إخفاق واحد** — ثم استُرجعت الحالة |
+| بعد الاسترجاع | **113 passed, 0 failed** (البوابة تفشل فعلًا ولا تمرّر الانحراف) |
+
+**أسباب التخطي الـ11 (مسجَّلة، لا مخفية):** 8× `NEXUS_TEST_POSTGRES_URL is not set`، 1× `'NEXUS_TEST_POSTGRES_URL' is set but the asyncpg driver is missing` (الحزمة `[postgres]` غير مثبتة في هذا الـvenv)، 1× `tests/test_spec_conformance.py:1040: NEXUS_BASE_URL is not set; no live backend to probe (recorded skip)`، و1 سبب بنيوي إضافي داخل حزمة `apps/backend/tests` (بوابة ترحيلات PostgreSQL في الشريحة). الـ4 `xfailed` حالات مُعلنة صريحًا كـ`xfail` وليست نجاحًا.
+
+### المشكلات والقيود المعروفة
+
+- **`e2e` أحمر على رأس القياس (86/88).** الرحلة 11 تفشل في المشروعين. لم تُصلح — المهمة توثيقية، وPR #74 مفتوح يعالجها. مذكور في `docs/DELIVERY.md §7.2` و`docs/PROGRESS_REPORT.md §8.2` و`docs/IMPLEMENTATION_STATUS.md §4`.
+- **سجلات CI الخام غير قابلة للتنزيل** من هذه البيئة (`gh run view --log` يعيد `failed to get run log … EOF`). أسباب الفشل مأخوذة من `check-runs/<job_id>/annotations` ومن إعادة إنتاج العطل محليًا، لا من نص السجل الكامل.
+- **سجل المهام متأخر بشدة:** `docs/ORCHESTRATION.md` §5.1 يحمل 18 سجلًا (1 `done`) بينما GitHub يظهر 45 طلبًا مدمجًا ⇒ التغطية 3 من 45 ≈ 7%. لم أعدّل الملف (عقد مملوك لمهمة أخرى)؛ موثَّق في `docs/PROGRESS_REPORT.md §3.2` و§10.
+- **تكرار الطلب:** PR #72 المفتوح يحمل وصف هذه المهمة نفسها ويعدّل نفس الملفات الأربعة. عند الدمج يجب اختيار نسخة واحدة؛ دمج الاثنتين سيتعارض نصًّا.
+- **`check-progress-report.mjs` لا يتحقق من أرقام PR عبر الشبكة** — بقصد (AGENTS.md E49: البوابة تعمل بلا تثبيت وبلا شبكة). أرقام PR إذن *اقتباس* موثَّق من GitHub لا *تحقق* آلي؛ ما يتحقق منه آليًا هو التماسك الداخلي (فرادة، تصاعد، عدم تقاطع، تطابق الحجم مع `facts`).
+- **لا نسخ احتياطي/استعادة مُجرَّبان ولا TLS** — خارج نطاق هذه المهمة، وموثَّق كغير منفَّذ في `docs/DELIVERY.md §3.1`.
+
+### الخطوة التالية
+
+دفع الفرع `arena/0c8f6464-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ`[AATM-069b35f2-4086-49aa-89ed-aa86cacfa76e]`، ثم انتظار مراجعة المدير ودمجه عند خضراء CI. **لا يُدمج PR من هذا الفرع بنفسه.** ومسجَّل للمنسّق: (1) إصلاح الرحلة 11 أو دمج #74 لأن `e2e` يبقى أحمر؛ (2) تصحيح `docs/ORCHESTRATION.md` §5.1 بمهمة مستقلة؛ (3) حسم تكرار #72.
