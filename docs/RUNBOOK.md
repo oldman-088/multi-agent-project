@@ -392,7 +392,7 @@ npx playwright test --headed --debug             # تشخيص تفاعلي
 
 | الفحص | الأمر | النتيجة الفعلية |
 |---|---|---|
-| بوابة الجودة | `bash scripts/check.sh` | ✅ `CHECK PASSED` — ruff نظيف، `89 files already formatted`، mypy `Success: no issues found in 60 source files`، `pytest`: **511 passed, 15 skipped, 4 xfailed** (بما فيها `tests/test_deployment_upgrade_rollback.py`) |
+| بوابة الجودة | `bash scripts/check.sh` | ✅ `CHECK PASSED` — آخر تنفيذ **2026-12-01** (`AATM-5375bb79`): ruff نظيف، format نظيف، mypy `Success: no issues found in 76 source files`، `pytest`: **804 tests, 0 failed, 17 skipped** — بلا أي xfail متبقٍّ (أُغلقت فجوات C1/C2/A1/S1 وأزيلت علاماتها في `tests/test_spec_compliance.py`)؛ يشمل `tests/test_deployment_upgrade_rollback.py` |
 | مسار الترقية/الإرجاع (SQLite) | `alembic upgrade head` → `downgrade base` → `upgrade head` + `downgrade -1` على قاعدة مؤقتة، و`tests/test_deployment_upgrade_rollback.py` | ✅ **نُفِّذ 2026-11-30**: بعد `upgrade head` يكون الإصدار عند الرأس مع الجداول الكاملة، وبعد `downgrade base` يبقى `alembic_version` فقط، وبعد `upgrade head` الثاني تعود 23 جدولًا؛ الاختباران يمران في بوابة `scripts/check.sh` (وهي تغطي `downgrade -1` أيضًا). على PostgreSQL تُنفَّذ الدورة نفسها في مهمة `check` من CI عبر `tests/test_postgres_parity.py` |
 | أنواع TS | `npx tsc --noEmit` | ✅ exit 0، لا مخرجات |
 | اختبارات الوحدة | `npm test` | ✅ **89 passed** في 10 ملفات |

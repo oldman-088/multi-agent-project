@@ -277,7 +277,14 @@ async def allocate_sequence(
 
 
 def serialize_event(row: Event) -> dict[str, Any]:
-    """Serialize an Event ORM row to the normalized SPEC §7 schema (+ API.md created_at)."""
+    """Serialize an Event ORM row to the normalized SPEC §7 schema (+ API.md created_at).
+
+    The payload is redacted again at serialization (SPEC §§3.2, 7): rows are
+    redacted when written by ``append_event``, so this is a no-op for normal
+    traffic, but any event view — REST replay, the organization stream, or the
+    WebSocket fan-out — can never expose a secret-like value even if a row was
+    persisted before redaction existed.
+    """
     return {
         "event_id": row.event_id,
         "event_version": row.event_version,
@@ -291,7 +298,7 @@ def serialize_event(row: Event) -> dict[str, Any]:
         "timestamp": row.created_at,
         "created_at": row.created_at,
         "source_runtime": row.source_runtime,
-        "payload": json.loads(row.payload_json),
+        "payload": redact_secrets(json.loads(row.payload_json)),
     }
 
 

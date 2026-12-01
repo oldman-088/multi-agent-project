@@ -102,8 +102,8 @@ class StubConnection:
             multimodal_input="unsupported",
             usage_reporting="unsupported",
             agent_mode="unsupported",
-            max_concurrency=1,
-            max_prompt_chars=1000,
+            max_concurrency="partial",
+            max_prompt_characters="partial",
         )
 
     async def generate(self, request: GenerationRequest) -> GenerationResult:
@@ -521,7 +521,8 @@ class TestClaudeBridgeConnection:
         # A rendered page yields text only: no native tools, no token counters.
         assert caps.native_tool_calling == "unsupported"
         assert caps.usage_reporting == "unsupported"
-        assert caps.max_concurrency == 1
+        # SPEC §4.4: one in-flight request per tab, extra work queued.
+        assert caps.max_concurrency == "partial"
 
     async def test_claude_bridge_connection_health_follows_the_tab_state(self) -> None:
         bridge, session_id = self._paired_bridge()
@@ -744,7 +745,7 @@ class TestProviderRouter:
         assert connection.wall.code == "USER_ACTION_REQUIRED"
 
         caps = await connection.capabilities()
-        assert caps.max_concurrency == 1
+        assert caps.max_concurrency == "partial"
         health = await connection.health()
         assert health.healthy is True
 

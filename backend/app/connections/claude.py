@@ -42,7 +42,6 @@ from backend.app.connections.base import (
 from backend.app.connections.errors import ProviderError, ProviderErrorCode
 from backend.app.core.security import resolve_credential_ref
 from integrations.browser_bridge.protocol import (
-    MAX_PROMPT_CHARS,
     AgentPageState,
 )
 from integrations.browser_bridge.service import LocalBrowserBridge
@@ -107,8 +106,10 @@ class ClaudeBridgeConnection:
             multimodal_input="not_verified",
             usage_reporting="unsupported",
             agent_mode="supported",
-            max_concurrency=1,
-            max_prompt_chars=MAX_PROMPT_CHARS,
+            # Same single-in-flight-per-tab rule as any browser transport.
+            max_concurrency="partial",
+            # Enforced by the bridge before the prompt reaches the tab.
+            max_prompt_characters="supported",
         )
 
     def compose_prompt(self, request: GenerationRequest) -> str:
@@ -270,8 +271,11 @@ class ClaudeApiConnection:
             multimodal_input="supported",
             usage_reporting="supported",
             agent_mode="unsupported",
-            max_concurrency=1,
-            max_prompt_chars=CLAUDE_MAX_PROMPT_CHARS,
+            # One in-flight Messages request per connection instance.
+            max_concurrency="partial",
+            # CLAUDE_MAX_PROMPT_CHARS is the declared request budget; the hard
+            # rejection happens on the Messages API itself.
+            max_prompt_characters="partial",
         )
 
     async def generate(self, request: GenerationRequest) -> GenerationResult:

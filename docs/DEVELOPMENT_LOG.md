@@ -513,3 +513,58 @@
 ### الخطوة التالية
 
 دفع الفرع `arena/3640d78b-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d]`، ثم انتظار مراجعة المدير ودمج PR عند خضراء CI. لا يُدمج PR من هذا الفرع بنفسه.
+
+## جلسة 2026-12-01 — AATM-5375bb79-1d8f-4fe8-b426-b6730f50cbb8 (إغلاق فجوات الالتزام الأربع C1/C2/A1/S1)
+
+### النطاق
+
+إغلاق الفجوات الأربع الموثّقة في ترويسة `tests/test_spec_compliance.py` كـ xfails غير صارمة — والمقابلة للمتابعات المفتوحة #37 و#38 و#39 و#40 — وإزالة العلامات الأربع في نفس التغيير الذي يتحقق من الإصلاح، وفق تعليمات الملف نفسه:
+
+- **C1** (§4.4، متابعة #40): مفردات حالة قدرات الاتصال.
+- **C2** (§3.1، متابعة #39): إقرار شروط نقل المتصفح مرة واحدة لكل مالك.
+- **A1** (§3.2، متابعة #38): تدقيق استدعاءات الأدوات المرفوضة لوسائط غير صالحة.
+- **S1** (§§3.2، 7، متابعة #37): إخفاء القيم الشبيهة بالأسرار من عروض الأحداث والتدقيق.
+
+### البيئة
+
+- النظام: Linux x86_64؛ Python `3.11.2` داخل `.venv` محلي (`pip install -e ".[test]"`)؛ Git `2.39.5`. لا متصفح في البيئة (لا تغييرات على الواجهة أو `tests/e2e` أو `tests/a11y` في هذه المهمة).
+- الفرع: `arena/919232d7-multi-agent-project`، أساسه `bc299a4` على `main`.
+
+### العمل والقرارات
+
+- **C1 — مفردات القدرات (§4.4):** `ConnectionCapabilities` في `backend/app/connections/base.py` صار يعلن الحقول الثمانية كلها بمفردات الحالة: أعيدت تسمية `max_prompt_chars: int` إلى `max_prompt_characters: CapabilityLevel` وأصبح `max_concurrency` من نوع `CapabilityLevel`، مع توثيق دلالة الخريطة في docstring. القيم الصادقة لكل اتصال:
+  - `BrowserSessionConnection` و`ClaudeBridgeConnection`: `max_concurrency="partial"` (طلب واحد في الطيران لكل تبويب مع طابور وموضع طابور — §4.4) و`max_prompt_characters="supported"` (الجسر يرفض فعلًا ما فوق `MAX_PROMPT_CHARS` في `send_prompt`).
+  - `LocalOllamaConnection`: `max_concurrency="supported"` (أربعة) و`max_prompt_characters="partial"` (الحد 64k معلن ويفرضه الخادم الحي فقط؛ المسار الحتمي لا يقص).
+  - `ClaudeApiConnection`: `max_concurrency="partial"` (طلب Messages واحد لكل اتصال) و`max_prompt_characters="partial"` (`CLAUDE_MAX_PROMPT_CHARS` ميزانية معلنة والرفض الصارم على API نفسها).
+  - `OpenAICompatibleConnection` (المحاكي المؤقت): الاثنان `"not_verified"` — لا يصل لمزود حقيقي أصلًا فحدوده السعة غير معروفة، لا صفرية (قاعدة صدق §3.3).
+  - نقطة العرض `GET /api/connections/{id}/capabilities` تعيد الآن الحقلين بمفاتيحهما الصحيحين وبقيم من مفردات الحالة. لا يوجد مستهلك آخر لهذين الحقلين كأرقام في `backend/` أو `frontend/`.
+- **C2 — إقرار الشروط مرة واحدة (§3.1):** `POST /api/connections` في `backend/app/api/routes_connections.py` يحفظ الإقرار على نطاق المالك (المؤسسة) في `SystemState` بالمفتاح `browser_terms_ack:{organization_id}`: أول اتصال `browser_session` بلا إقرار سابق يبقى 422، وأي اتصال لاحق يرث الإقرار (مع ختم الإقرار الأصلي `terms_acknowledged_at/by` على الصف الجديد) فلا يعاد السؤال أبدًا. تدفق إقران الأجهزة `pair/complete` بقي كما هو (إقراره مرتبط بالجهاز القادم من الإضافة). الاختبار `test_browser_terms_acknowledgement_is_recorded_for_the_connection` ما زال يمر لأن كل اختبار في هذه الحزمة يعيش في مؤسسة جديدة (`tenant` fixture لكل اختبار على خادم module-scoped بقاعدة واحدة).
+- **A1 — تدقيق الوسائط غير الصالحة (§3.2):** `invoke_tool` في `backend/app/api/routes_conformance.py` يكتب صف تدقيق `tools.invoke` بقرار `validation_failed` قبل رفع 422، ويحفظ رسالة التحقق دون الوسائط الخام، مع `redact_secrets` قبل التخزين. هكذا تنتج كل استدعاءات الأدوات الخمسة في الاختبار صفوف تدقيق (allow + validation_failed + deny-per-allowlist + deny-per-host + deny-per-policy) والمجموع 5.
+- **S1 — إخفاء الأسرار (§§3.2، 7):** طبقتان:
+  - عند التخزين: تفاصيل تدقيق `system.emergency_stop` في `set_kill_switch` وتفاصيل `system.emergency_stop.engaged` في `engage_emergency_stop` تمر عبر `redact_secrets` قبل `json.dumps`، فلا يُخزَّن سبب شبيه بالسر أصلًا.
+  - عند العرض: `list_conformance_audit` (`/api/audit`) و`list_audit_logs` (`/api/audit-logs`) يمرّران التفاصيل عبر `redact_secrets` قبل الإرجاع، و`serialize_event` في `backend/app/events/bus.py` يمرر الحمولة عبر `redact_secrets` — فيغطي كل عروض الأحداث (إعادة تشغيل REST، تدفق المؤسسة، ومروحة WebSocket). للحوادث المخزّنة قبل هذا التغيير يكفي إخفاء العرض؛ الصفوف المكتوبة بعد الإصلاح نظيفة في المخزن نفسه.
+- **مزامنة عقد OpenAPI:** `tests/test_openapi.py::test_exported_openapi_matches_live_app` كانت حمراء عند خط الأساس **قبل** أي تغيير في هذه الجلسة (تحقّقنا بـ `git stash`): حل تعارضات دمج PR #53 أعاد تسمية مسار `POST /api/conversations/{conversation_id}/messages` (`send_chat_message_*`، tags `conversations/chat`) ووثّق `GET /api/agents` دون إعادة تصدير العقد. أُعيد التوليد بـ `python scripts/export_openapi.py` فصار الفرق 7 إضافات/5 حذف فقط في `backend/openapi.json`.
+- تعديل ملفات المنتج: `backend/app/connections/{base,claude,providers}.py`, `backend/app/api/{routes_connections,routes_conformance,routes_ops}.py`, `backend/app/events/bus.py`, `backend/app/runtimes/native_react.py`, `backend/openapi.json`. لا تغيير على الواجهة ولا على أي عقد آخر.
+
+### الاختبارات والنتائج (أوامر نُفِّذت فعليًا)
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| خط الأساس قبل التغيير: `pytest tests/test_spec_compliance.py -q` | 24 حالة: 20 ناجحًا + **4 xfails** (C1/C2/A1/S1) |
+| بعد التغيير: `pytest tests/test_spec_compliance.py -q` | **24 ناجحًا، صفر xfail وصفر xpass** |
+| `pytest tests/test_spec_conformance.py tests/test_provider_routing.py -q` | نجاح كامل بعد تحديث تأكيدَي `max_concurrency` في `test_provider_routing.py` إلى `"partial"` |
+| `pytest tests/acceptance -q` | نجاح كامل (143 حالة) |
+| `bash scripts/check.sh` (ruff + format + mypy strict + pytest كامل) | **CHECK PASSED** — mypy `Success: no issues found in 76 source files` |
+| نفس مجموعة pytest كاملة عبر junitxml للعدّ الدقيق | **804 tests، 0 failures، 0 errors، 17 skipped** (أسباب التخطي المسجّلة: PostgreSQL بلا `NEXUS_TEST_POSTGRES_URL` وشريحة `apps/backend`) |
+| `python scripts/export_openapi.py` ثم `pytest tests/test_openapi.py` | **3 ناجحًا** — العقد متزامن مع التطبيق الحي |
+
+### المشكلات والقيود المعروفة
+
+- `GET /api/kill-switch` و`GET /api/system/emergency-stop` وردّا الـ POST يعرضان `reason` كما أدخله المالك (بيانات حالة يراها صاحبها فقط)؛ نطاق متابعة #37 هو عروض الأحداث والتدقيق العامة وهي مغطاة. لو طُلب إخفاء سبب الحالة نفسه فذلك قرار منتج منفصل.
+- قيم `max_prompt_characters="partial"` للح local وClaude API صادقة لكنها تعني أن الحد غير مفروض من العميل؛ فرضه من جانب العميل عمل لاحق اختياري.
+- مسار إقران الأجهزة (`pair/complete`) لا يرث إقرار نطاق المالك عمدًا في هذه المهمة (نطاق متابعة #39 هو إنشاء الاتصالات)؛ توحيد السلوكين لاحقًا إذا طلبه المدير.
+- تخطيات الـ 17 كما هي مسجّلة الأسباب (لا PostgreSQL في بيئة التسليم).
+
+### الخطوة التالية
+
+دفع الفرع `arena/919232d7-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-5375bb79-1d8f-4fe8-b426-b6730f50cbb8]`، ثم مراجعة CI؛ لا يُدمج الـ PR من هذا الفرع بنفسه.

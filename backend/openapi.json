@@ -963,6 +963,7 @@
   "paths": {
     "/api/agents": {
       "get": {
+        "description": "List this principal's organization agents, oldest first.\n\nThe normal API contract is a JSON array, including when no agents exist.\nThe legacy conformance harness wraps list values with ``items`` and ``total``\nwhile exercising its envelope-specific tests.",
         "operationId": "list_agents_api_agents_get",
         "parameters": [
           {
@@ -3479,7 +3480,8 @@
         ]
       },
       "post": {
-        "operationId": "send_message_api_conversations__conversation_id__messages_post",
+        "description": "Persist a user message and start its agent run.\n\nThe returned resource is the accepted user message, with run metadata attached;\nthe assistant response is delivered through the run event stream and history.",
+        "operationId": "send_chat_message_api_conversations__conversation_id__messages_post",
         "parameters": [
           {
             "in": "path",
@@ -3555,7 +3557,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Send Message Api Conversations  Conversation Id  Messages Post",
+                  "title": "Response Send Chat Message Api Conversations  Conversation Id  Messages Post",
                   "type": "object"
                 }
               }
@@ -3573,10 +3575,10 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Send Message",
+        "summary": "Send Chat Message",
         "tags": [
-          "runs",
-          "conversations"
+          "conversations",
+          "chat"
         ]
       }
     },

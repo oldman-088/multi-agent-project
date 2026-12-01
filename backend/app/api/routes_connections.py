@@ -25,6 +25,7 @@ from backend.app.models import (
     Credential,
     ProviderAdapter,
     ProviderConnection,
+    SystemState,
     new_id,
     utc_now_iso,
 )
@@ -32,6 +33,11 @@ from integrations.browser_bridge.adapters import AdapterValidationError
 from integrations.browser_bridge.protocol import BridgeHandshakeError
 
 router = APIRouter(tags=["connections"])
+
+#: SystemState key holding the one-time browser-transport terms acknowledgement
+#: per organization (SPEC §3.1: the notice is acknowledged once per owner, not
+#: once per connection).
+BROWSER_TERMS_ACK_KEY = "browser_terms_ack:{organization_id}"
 
 
 class CreateConnectionBody(BaseModel):
@@ -113,11 +119,47 @@ async def create_connection(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     now = utc_now_iso()
-    if body.kind == "browser_session" and not body.terms_acknowledged:
-        raise HTTPException(
-            status_code=422,
-            detail="Browser-session connections require one-time provider terms acknowledgement",
+    # SPEC §3.1: the provider terms notice is acknowledged once per owner and
+    # transport, not once per connection. The first browser connection requires
+    # the acknowledgement; later ones inherit it from the organization scope.
+    terms_acknowledged_at: str | None = None
+    terms_acknowledged_by: str | None = None
+    if body.kind == "browser_session":
+        ack_key = BROWSER_TERMS_ACK_KEY.format(organization_id=principal.organization_id)
+        ack_row = await session.get(SystemState, ack_key)
+        org_ack = (
+            json.loads(ack_row.value_json) if ack_row is not None and ack_row.value_json else None
         )
+        if not body.terms_acknowledged and not isinstance(org_ack, dict):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Browser-session connections require one-time provider terms acknowledgement"
+                ),
+            )
+        if isinstance(org_ack, dict):
+            # Inherit the original acknowledgement instead of re-prompting.
+            terms_acknowledged_at = str(org_ack.get("acknowledged_at") or now)
+            terms_acknowledged_by = str(org_ack.get("acknowledged_by") or principal.user_id)
+        else:
+            terms_acknowledged_at = now
+            terms_acknowledged_by = principal.user_id
+            session.add(
+                SystemState(
+                    key=ack_key,
+                    value_json=json.dumps(
+                        {
+                            "acknowledged_at": now,
+                            "acknowledged_by": principal.user_id,
+                            "connection_name": sanitize_untrusted_content(
+                                body.name.strip(), max_length=200
+                            ),
+                        },
+                        ensure_ascii=False,
+                    ),
+                    updated_at=now,
+                )
+            )
 
     cred_id: str | None = None
     cfg = dict(body.config)
@@ -157,8 +199,8 @@ async def create_connection(
         config_json=json.dumps(cfg, ensure_ascii=False),
         credential_id=cred_id,
         fallback_connection_id=body.fallback_connection_id,
-        terms_acknowledged_at=(now if body.kind == "browser_session" else None),
-        terms_acknowledged_by=(principal.user_id if body.kind == "browser_session" else None),
+        terms_acknowledged_at=terms_acknowledged_at,
+        terms_acknowledged_by=terms_acknowledged_by,
         created_at=now,
     )
     session.add(row)

@@ -14,7 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api import state as app_state
 from backend.app.api.deps import Principal, get_current_principal, require_roles
 from backend.app.core.db import get_db_session
-from backend.app.core.security import SecurityViolationError, sanitize_untrusted_content
+from backend.app.core.security import (
+    SecurityViolationError,
+    redact_secrets,
+    sanitize_untrusted_content,
+)
 from backend.app.models import Approval, AuditLog, Mission, MissionTask, new_id, utc_now_iso
 from backend.app.runtimes.base import EmergencyStopActiveError
 from backend.app.runtimes.native_react import (
@@ -210,6 +214,7 @@ async def list_audit_logs(
         .order_by(AuditLog.created_at.desc())
     )
     rows = (await session.execute(stmt)).scalars().all()
+    # Public view: redact secret-like values at serialization (SPEC §§3.2, 7).
     return [
         {
             "id": r.id,
@@ -217,7 +222,7 @@ async def list_audit_logs(
             "run_id": r.run_id,
             "action": r.action,
             "decision": r.decision,
-            "details": json.loads(r.details_json),
+            "details": redact_secrets(json.loads(r.details_json)),
             "created_at": r.created_at,
         }
         for r in rows
