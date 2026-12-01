@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.api.agents import serialize_agent as _serialize_agent
 from backend.app.api.deps import Principal, get_current_principal, require_roles
 from backend.app.core.db import get_db_session
 from backend.app.core.security import sanitize_untrusted_content
@@ -47,24 +48,6 @@ class UpdateAgentBody(BaseModel):
     enabled: bool | None = None
 
 
-def _serialize_agent(row: Agent) -> dict[str, Any]:
-    out: dict[str, Any] = {
-        "id": row.id,
-        "name": row.name,
-        "goal": row.goal,
-        "runtime": row.runtime,
-        "connection_id": row.connection_id,
-        "current_version": row.current_version,
-        "autonomy_level": row.autonomy_level,
-        "enabled": row.enabled,
-        "created_at": row.created_at,
-        "updated_at": row.updated_at,
-    }
-    if row.description is not None:
-        out["description"] = row.description
-    return out
-
-
 def _snapshot_config(row: Agent) -> dict[str, Any]:
     return {
         "name": row.name,
@@ -78,19 +61,6 @@ def _snapshot_config(row: Agent) -> dict[str, Any]:
         "autonomy_level": row.autonomy_level,
         "enabled": row.enabled,
     }
-
-
-@router.get("/api/agents")
-async def list_agents(
-    request: Request,
-    principal: Principal = Depends(get_current_principal),
-    session: AsyncSession = Depends(get_db_session),
-) -> Any:
-    rows = await resource_access.list_agents(session, principal)
-    items = [_serialize_agent(row) for row in rows]
-    if getattr(request.app.state, "conformance_mode", False):
-        return {"items": items, "total": len(items)}
-    return items
 
 
 @router.post("/api/agents", status_code=status.HTTP_201_CREATED)

@@ -13,6 +13,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api import (
+    agents,
+    chat,
     routes_agents,
     routes_auth,
     routes_conformance,
@@ -91,8 +93,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     application.include_router(routes_auth.router)
+    application.include_router(agents.router)
     application.include_router(routes_agents.router)
     application.include_router(routes_connections.router)
+    application.include_router(chat.router)
     application.include_router(routes_runs.router)
     application.include_router(events_router)
     application.include_router(routes_ops.router)
