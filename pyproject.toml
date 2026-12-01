@@ -42,8 +42,13 @@ dependencies = [
 # `.[postgres]` (see infrastructure/docker/backend.Dockerfile), and
 # `backend/app/core/db.py::normalize_async_database_url` maps `postgresql://…`
 # onto the async driver.
+# `psycopg[binary]` is the sync driver SQLAlchemy resolves for a plain
+# `postgresql://` URL: the CI `check` job (and any host exporting
+# `NEXUS_TEST_POSTGRES_URL`) creates sync engines in `apps/backend/tests`
+# (`conftest.py`) and the PostgreSQL parity tests, so the extra must ship it
+# alongside `asyncpg`.
 [project.optional-dependencies]
-postgres = ["asyncpg>=0.29.0"]
+postgres = ["asyncpg>=0.29.0", "psycopg[binary]>=3.1"]
 test = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23.0",

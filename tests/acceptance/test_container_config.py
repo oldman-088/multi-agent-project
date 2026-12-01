@@ -436,6 +436,11 @@ def test_postgres_driver_extra_is_declared() -> None:
     assert re.search(r"^postgres = \[\"asyncpg", pyproject, re.MULTILINE), (
         "the [postgres] extra the backend image installs is missing"
     )
+    assert "psycopg[binary]" in pyproject, (
+        "the [postgres] extra must also ship psycopg: sync engines "
+        "(apps/backend/tests conftest, parity tests) resolve a plain "
+        "postgresql:// URL onto psycopg, which the CI check job exercises"
+    )
     db = _raw_text(BACKEND_DB)
     assert "postgresql+asyncpg://" in db, (
         "normalize_async_database_url no longer maps postgres:// onto asyncpg"

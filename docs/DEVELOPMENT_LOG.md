@@ -513,3 +513,51 @@
 ### الخطوة التالية
 
 دفع الفرع `arena/3640d78b-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d]`، ثم انتظار مراجعة المدير ودمج PR عند خضراء CI. لا يُدمج PR من هذا الفرع بنفسه.
+
+## جلسة 2026-12-01 — AATM-e735a625-6f41-4c50-92bc-5ab04ff20d4b
+
+### البيئة
+
+- المستودع `oldman-088/multi-agent-project`، فرع العمل `arena/c45219ee-multi-agent-project`. فحص تمهيدي توقّع رأس `e90f2efa618e575698ccb1195f7049da2a60a976` والشجرة الفعلية `bc299a42db4240c4a43e2cc0f31e663dc51713dc` (= `origin/main` بعد `git fetch`)؛ أُبلغ فارق SHA ووُجِّهت المتابعة على الرأس الفعلي — وهو نفسه أساس الفرع.
+- Python 3.11 داخل `.venv` مع `pip install -e ".[test]"` ثم `.[test,postgres]` (بسبب تصحيح هذه الجلسة)، Node.js `v22` مع `npm ci`. لا Docker ولا نواة متصفح في البيئة (كما في `docs/RUNBOOK.md`).
+- أوائل الجلسة وُجدت CI على `main` مفشَلة عند `bc299a42` (run `46590711183`): وظيفة `check` بثمانية `ModuleNotFoundError: No module named 'psycopg'` + إخفاق `tests/test_openapi.py`، ووظيفة `e2e` بالرحلة 11 في مشروعَي Chromium؛ بقية الوظائف الخمس ناجحة.
+
+### العمل والقرارات
+
+- **إصلاحات الكود (تصحيحات جذر لا ميزات):**
+  - `python scripts/export_openapi.py` أعاد `backend/openapi.json` مطابقًا للتطبيق الحي (49 مسارًا) ونُسخ إلى `docs/openapi.json` — كان الانزياح يُسقط وظيفة `check`.
+  - `pyproject.toml`: extra `[postgres]` الجذر صار `["asyncpg>=0.29.0", "psycopg[binary]>=3.1"]` — جذر إخفاق `check` (SQLAlchemy يحلّ `postgresql://` إلى psycopg3، و`apps/backend/tests/conftest.py` ينشئ محركًا عند ضبط `NEXUS_TEST_POSTGRES_URL` في CI). اخترت هذا المسار لا تعديل `ci.yml` لأنه تصحيح إعلان التبعية نفسها؛ أُضيف حارس في `tests/acceptance/test_container_config.py::test_postgres_driver_extra_is_declared` (كان يثبّت الصيغة السطرية للـ extra فكُسر أول تشغيل، فصُحِّب النص مع إبقاء الشرط الأصلي).
+  - جذر إخفاق الرحلة 11: العرض `pairing-code-display` يخلط التسمية المحلية مع الرمز، وتقرأ الرحلتان `textContent()` كاملًا فيملآن `pairing-code-input` بـ«رمز الاقتران ABCD1234» فيرفض الباك-إند بـ 422 ولا يقترن جهاز (عدّ «جهاز جديد واحد» = 0). أُضيف `data-testid="pairing-code-value"` إلى `frontend/src/pages/Connections.tsx`، وتقرأه الرحلتان بمعايرة `/^[A-Z0-9]{8}$/` (أبجدية الجسر `string.ascii_uppercase + string.digits` بطول 8)، مع `.last()` لصف الجهاز في `spec_journeys`، وإضافة مطابقة القيمة في `frontend/src/__tests__/spec-ui-and-journeys.test.tsx`، وعقد ساكن جديد `test_pairing_journeys_read_the_bare_pairing_code_value` في `tests/test_e2e_journey_contract.py`.
+- **إعادة كتابة الوثائق الثلاث على رأس `bc299a42`:**
+  - `docs/DELIVERY.md` كُتب من جديد (بنود القطع/خطة النشر/المتطلبات/الحاويات/الفحص النهائي/قائمة القبول + حدود `[pending]`) بأرقام هذه الجلسة الفعلية وتصريح ⛔ لمن يُشغَّل E2E و`docker compose` محليًا، مع نتائج PR #70 وقيوده.
+  - `docs/IMPLEMENTATION_STATUS.md`: أُعيد قياس الجدولين — 33 صَفًّا بدل 30. التصحيحات: تكافؤ PostgreSQL → `Complete` (يُشغَّل في CI فوق `postgres:16`، وPR #70 أغلق فجوة الترقية على قاعدة مستعادة)؛ «لا compose/Dockerfile» الكاذب فُصِل إلى «تكوين الحاويات» `Complete` + «نشر production فعلي» `Not started`؛ «فريق برمجي كامل» فُصِل إلى «محرّك التنسيق» `Partial` + «حلقة الفريق» `Not started` (لا git في orchestrator)؛ حزمة OpenAPI/Desktop/MCP فُصِلت إلى «مخرَج OpenAPI» `Partial` (ملف+سكربت+مختبر، ويبقى `Partial` لأن `docs/SPEC.md §11` تسجّله `Not started` بموجب بوابة `check-required-docs` — تناقض مُوثَّق لا مُخفي) + «Desktop/MCP/schedules» `Not started`؛ صف «وثائق §11 الأخرى» → `Partial` (الست + ARCHITECTURE_RESEARCH موجودة). النتيجة: 19/11/3، 24.5 من 33 = **74%**.
+  - `docs/PROGRESS_REPORT.md`: §0 و§4 (بما فيها مقارنة صريحة بـ72%/28% عند رأس القياس) و§4.1/§4.2 و§5 و§6 (P4 `Not started`→`Partial` بعد تسليم نواة `apps/backend/app/workflows/` بـ151 اختبارًا، وتصحيح أدلّة P1/P2/P5 البائدة → 38%) و§7 (8.5 نقطة في 10 رقاقات) و§8.1 (أوامر هذه الجلسة) و§10 و§11 (الحقائق) و§12 (+14 مسارًا متحققًا منه) وُحِّدت، وأُضيف **§13** (أرقام GitHub وCI الحالية + نتائج PR #70 كاملة + ما غيّره هذا التحديث) قبل المرفق. جدولا PR في §2/§3.3 بقيا مُجمَّدين عند `5f5dd609` كما تُلزم بوابة `check-progress-report`، مع إحالة صريحة إلى §13.
+  - `docs/DEVELOPMENT_LOG.md`: هذه الجلسة.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `bash scripts/check.sh` | **`CHECK PASSED`**: ruff check + format (127 ملفًا) + mypy strict (76 ملفًا) + بناء حزمة userscript + pytest = **791 passed، 10 skipped، 4 xfailed، 0 failed** |
+| `node tests/ci/check-delivery-docs.mjs` | **54 passed, 0 failed** |
+| `node tests/ci/check-required-docs.mjs` | **53 passed, 0 failed** |
+| `node tests/ci/check-progress-report.mjs` | **107 passed, 0 failed** (بعد إعادة المطابقة) |
+| `node tests/ci/check-ci-workflow.mjs` | **50 passed, 0 failed** |
+| `node tests/ci/check-a11y-snapshots.mjs` | **29 passed, 0 failed** |
+| `node scripts/check-i18n.mjs` + `node tests/ci/check-i18n-gate.mjs` | 92 مفتاحًا + **37 passed, 0 failed** |
+| `npm test` | **141 passed (14 ملفًا)** بما فيها مطابقة `pairing-code-value` الجديدة |
+| `npm run typecheck` + `npm run typecheck:userscript` | بلا أخطاء |
+| `npm run test:userscript` | **155 passed (9 ملفات)** |
+| `.venv/bin/python -c "create_engine('postgresql://…')"` | ينجح بعد إضافة `psycopg` (كان `ModuleNotFoundError` — جذر إخفاق CI مُثبَّت محليًا) |
+
+### المشكلات
+
+- بوابة `check-progress-report` تثبّت جدولي PR في §2/§3.3 (8 مدمجة `{10,12,18–23}` و15 مفتوحة `{1–9,11,13–17}`) و`ci_jobs_green=4` كقياس عند رأس القياس؛ الأرقام الحالية (73 طلبًا: 45/9/19، وCI السباعي) لا تُوضع إلا في قسم منفصل خارج نطاقي الجدولين — وهكذا فُعل (§13) بدل كسر البوابة أو تزوير التاريخ.
+- بوابة `check-required-docs` تُلزم `docs/SPEC.md §11` بصف `OpenAPI` = `Not started` حتى بعد وجود الملف ومختبر المزامنة؛ دُوّر التناقض في الصف نفسه (`Partial` + سبب) بدل ادّعاء تسليمه.
+- `tests/acceptance/test_container_config.py` كان يثبّت صيغة `postgres = ["asyncpg…` سطرًا واحدًا؛ تعديل التبعية كسره في أول تشغيل فصُحِّب النص مع إبقاء المعنى والشرط المُوسَّع.
+- تداخل مع طلبات مفتوحة: #74 و#77 يحملان تصحيحات مماثلة (psycopg، قراءة رمز الاقتران، تصدير openapi) و#72/#75 و#76/#77 تكرار لنطاقات وثائقية — أي دمج أول يستلزم إعادة تطابق البقية؛ هذا خارج نطاق هذه المهمة ولا يُدَّعى فيه حلّ.
+- سجلات CI الخام غير قابلة للتنزيل من البيئة؛ أُخذت نتائج الرحلات من واجهة check-runs/`gh run view --json jobs` لا من تنزيل السجلات.
+
+### الخطوة التالية
+
+دفع الفرع `arena/c45219ee-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-e735a625-6f41-4c50-92bc-5ab04ff20d4b]`، ثم انتظار مراجعة المدير ودمجه عند خضراء CI. لا يُدمج الـ PR من هذا الفرع بنفسه.
