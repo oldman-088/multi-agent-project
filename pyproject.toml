@@ -43,7 +43,12 @@ dependencies = [
 # `backend/app/core/db.py::normalize_async_database_url` maps `postgresql://…`
 # onto the async driver.
 [project.optional-dependencies]
-postgres = ["asyncpg>=0.29.0"]
+# `asyncpg` is the async driver used by the backend; `psycopg[binary]` is the
+# sync driver the workflow-slice tests need when `NEXUS_TEST_POSTGRES_URL`
+# points at a real PostgreSQL server (the CI `check` job sets it against a
+# postgres:16 service). Without it the sync `create_engine` in
+# `apps/backend/tests/conftest.py` fails with ModuleNotFoundError: psycopg.
+postgres = ["asyncpg>=0.29.0", "psycopg[binary]>=3.1"]
 test = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23.0",
