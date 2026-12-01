@@ -25,7 +25,7 @@
 
 لكن التسليم **ليس** شهادة جاهزية إنتاجية، ولا شهادة خضرة CI كاملة. الحقائق الثلاث التي يجب أن تُقرأ مع كل رقم أدناه:
 
-1. **وظيفتان من سبع في CI حمراوان على رأس القياس.** إحداهما (`check`) أُصلحت في هذا الفرع (عقد OpenAPI متقادم)؛ والأخرى (`e2e`) **ما زالت حمراء** بعيب منتج في الرحلة 11 لم تُصلحه هذه المهمة (التفصيل §7.2).
+1. **وظيفتان من سبع في CI حمراوان على رأس القياس.** إحداهما (`check`) أُصلحت في هذا الفرع بسببين حقيقيين كشفهما التشغيل (عقد OpenAPI متقادم، ثم تبعية `psycopg` ناقصة)؛ والأخرى (`e2e`) **ما زالت حمراء** بعيب منتج في الرحلة 11 لم تُصلحه هذه المهمة (التفصيل §7.2).
 2. **النشر الإنتاجي غير منفَّذ.** الكومة الحاوية محلية ومُختبَرة في CI، لكن لا TLS، ولا سجل صور، ولا نسخ احتياطي مُجرَّب، ولا `downgrade -1` على PostgreSQL.
 3. **حلقة الفريق البرمجي الكاملة (worktree → draft PR → دمج بموافقة بشرية) غير منفَّذة.** محرك التنسيق والجدولة مُختبَران، لكنهما لا ينشئان PR ولا يدمجان.
 
@@ -202,7 +202,13 @@ node tests/ci/check-i18n-gate.mjs
 
 `gh run view 46590711183 --json jobs` على push إلى `main` عند `bc299a4`: **5 خضراء** (`TypeScript checks`، `Validate CI workflow`، `Containers`، `Accessibility + RTL/LTR screenshots`، `QA checks`) و**2 حمراوان**.
 
-**(أ) `Check script (quality gate)` — أُصلحت في هذا الفرع.** السبب أُعيد إنتاجه محليًا: `FAILED tests/test_openapi.py::test_exported_openapi_matches_live_app` — `backend/openapi.json` الملتزم كان أقدم من الكود (ينقصه `description` على مسارين، و`operationId` قديم `send_message_…` بدل `send_chat_message_…`، و`tags: [runs, conversations]` بدل `[conversations, chat]`). أُعيد التوليد بـ`scripts/export_openapi.py` ونُسخ إلى `docs/openapi.json`، فصار الاختبار يمرّ و`CHECK PASSED` تتحقق.
+**(أ) `Check script (quality gate)` — أُصلحت في هذا الفرع، وكان لها سببان لا سبب واحد.**
+
+*السبب الأول (عقد OpenAPI):* أُعيد إنتاجه محليًا: `FAILED tests/test_openapi.py::test_exported_openapi_matches_live_app` — `backend/openapi.json` الملتزم كان أقدم من الكود (ينقصه `description` على مسارين، و`operationId` قديم `send_message_…` بدل `send_chat_message_…`، و`tags: [runs, conversations]` بدل `[conversations, chat]`). أُعيد التوليد بـ`scripts/export_openapi.py` ونُسخ إلى `docs/openapi.json`، فصار الاختبار يمرّ.
+
+*السبب الثاني (تبعية ناقصة كشفها CI بعد إصلاح الأول):* بعد إصلاح العقد ظهرت المهمة حمراء بـ`ModuleNotFoundError: No module named 'psycopg'` في `apps/backend/tests/test_claims.py` — والخطأ **كان موجودًا على `bc299a4` أيضًا** لكنه مطمور تحت إخفاق العقد. الحزمة `postgres` في `pyproject.toml` كانت تحمل `asyncpg` وحده، بينما SQLAlchemy 2.1 يحل `postgresql://` إلى **`psycopg` v3** (تحقق مباشر: `create_engine("postgresql://…").dialect.import_dbapi().__name__` → `psycopg`)، و`apps/backend/migrations/env.py` يعيد كتابة الرابط إلى `postgresql+psycopg://`. أُضيف `psycopg[binary]` إلى الحزمة — وهو نفس ما يعتمده `apps/backend/pyproject.toml` أصلًا — فصار `pip install -e ".[test,postgres]"` في CI يثبّت السائقين معًا.
+
+*لماذا لم يظهر محليًا:* بدون `NEXUS_TEST_POSTGRES_URL` يستخدم `apps/backend/tests/conftest.py` قاعدة SQLite بدل PostgreSQL، فلا يُحمَّل أي سائق. لهذا فحصت الإصلاح بمسارين: تشغيل `apps/backend/tests/test_claims.py` على مسار SQLite (20 نجحت)، وتشغيله مع `NEXUS_TEST_POSTGRES_URL` مضبوطًا لإثبات أن `ModuleNotFoundError` اختفى وأن الاستيراد وصل فعليًا إلى `psycopg.Connection`.
 
 **(ب) `E2E (local frontend + backend)` — ما زالت حمراء. لم تُصلح.** من `annotations` الـjob: الفشل الوحيد هو الرحلة 11 في المشروعين:
 
@@ -235,6 +241,7 @@ Error: exactly one new device must be paired
 | # | المخاطرة | الأثر | التخفيف |
 |---|---|---|---|
 | 1 | `e2e` أحمر على رأس القياس | لا ثقة كاملة في الرحلات | مسجَّل صراحةً في §1 و§7.2؛ PR #74 مفتوح؛ لا يُرقّى صف الرحلات إلى `Complete` |
+| 1b | تبعية PostgreSQL كانت ناقصة في CI (`psycopg`) وظهرت حمراء مرتين | بوابة `check` حمراء بدون سبب منتجي | أُضيفت إلى الحزمة `postgres`؛ والدرس: إخفاق واحد يطمر التالي، فتُصلح الأسباب بالتتابع لا الأول فقط |
 | 2 | لا نشر إنتاجي (TLS/registry/backup) | لا يصلح لشبكة عامة | §3.1 + `docs/DEPLOYMENT.md §6` بوابة قبل النشر |
 | 3 | سجل المهام متأخر (3/45) | نسب «المهام المنجزة» مضلِّلة | `docs/PROGRESS_REPORT.md §3.2` يوثّق الفجوة ولا يستخدم الأرقام مقياس إنجاز |
 | 4 | تكرار PR #72 على نفس الملفات | تعارض دمج عند التقييس | §7.4 بند 3؛ اختيار نسخة واحدة |

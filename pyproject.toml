@@ -43,7 +43,13 @@ dependencies = [
 # `backend/app/core/db.py::normalize_async_database_url` maps `postgresql://…`
 # onto the async driver.
 [project.optional-dependencies]
-postgres = ["asyncpg>=0.29.0"]
+# `asyncpg` serves the app's async engine; `psycopg` (sync) serves the workflow
+# slice's parity tests (`apps/backend/tests/conftest.py`) and
+# `apps/backend/migrations/env.py`, which rewrite the URL to `postgresql+psycopg://`.
+# Both are needed wherever `NEXUS_TEST_POSTGRES_URL` is set, so CI's
+# `pip install -e ".[test,postgres]"` must install both — with only `asyncpg` the
+# slice's tests died with `ModuleNotFoundError: No module named 'psycopg'`.
+postgres = ["asyncpg>=0.29.0", "psycopg[binary]>=3.1"]
 test = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23.0",

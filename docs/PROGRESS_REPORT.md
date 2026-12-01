@@ -306,7 +306,7 @@
 
 `gh run view 46590711183 --json jobs` على push إلى `main` عند `bc299a4` يعطي سبع وظائف: **5 `success`** (`TypeScript checks`، `Validate CI workflow`، `Containers`، `Accessibility + RTL/LTR screenshots`، `QA checks`) و**2 `failure`**:
 
-**(أ) `Check script (quality gate)` — حمراء بسبب عقد OpenAPI متقادم. أُصلحت في هذا الفرع.**
+**(أ) `Check script (quality gate)` — حمراء بسببين، وكلاهما أُصلح في هذا الفرع.**
 
 أُعيد إنتاج العطل محليًا بلا تخمين:
 
@@ -315,7 +315,9 @@ FAILED tests/test_openapi.py::test_exported_openapi_matches_live_app
 AssertionError: backend/openapi.json is out of sync with backend/app/main.py; re-run scripts/export_openapi.py
 ```
 
-`backend/openapi.json` الملتزم كان أقدم من الكود: `description` ناقص على `/api/agents` و`/api/conversations/{conversation_id}/messages`، و`operationId` قديم `send_message_…` بدل `send_chat_message_…`، و`tags: [runs, conversations]` بدل `[conversations, chat]`، و`summary: Send Message` بدل `Send Chat Message`. أُعيد التوليد بـ`python scripts/export_openapi.py` (**49 مسارًا**) ونُسخ إلى `docs/openapi.json`، فصار اختبار التطابق يمرّ و`scripts/check.sh` يعطي `CHECK PASSED`.
+`backend/openapi.json` الملتزم كان أقدم من الكود: `description` ناقص على `/api/agents` و`/api/conversations/{conversation_id}/messages`، و`operationId` قديم `send_message_…` بدل `send_chat_message_…`، و`tags: [runs, conversations]` بدل `[conversations, chat]`، و`summary: Send Message` بدل `Send Chat Message`. أُعيد التوليد بـ`python scripts/export_openapi.py` (**49 مسارًا**) ونُسخ إلى `docs/openapi.json`، فصار اختبار التطابق يمرّ.
+
+**السبب الثاني — كشفه CI بعد إصلاح الأول:** `ModuleNotFoundError: No module named 'psycopg'` في `apps/backend/tests/test_claims.py` (20 اختبارًا). الخطأ **موجود على `bc299a4` أيضًا** لكنه كان مطمورًا تحت إخفاق العقد. السبب: حزمة `postgres` في `pyproject.toml` كانت `asyncpg` وحده، بينما SQLAlchemy 2.1 يحل `postgresql://` إلى **`psycopg` v3** (تحقق مباشر: `create_engine("postgresql://…").dialect.import_dbapi().__name__` → `psycopg`)، و`apps/backend/migrations/env.py` يعيد كتابة الرابط إلى `postgresql+psycopg://`. أُضيف `psycopg[binary]` إلى الحزمة. **لماذا لم يظهر محليًا:** بدون `NEXUS_TEST_POSTGRES_URL` يستخدم `apps/backend/tests/conftest.py` SQLite فلا يُحمَّل أي سائق — لذلك فُحص الإصلاح بمسارين: تشغيل `apps/backend/tests/test_claims.py` على SQLite (**20 نجحت**)، وتشغيله مع `NEXUS_TEST_POSTGRES_URL` مضبوطًا لإثبات اختفاء `ModuleNotFoundError` ووصول الاستيراد إلى `psycopg.Connection`. بعد الإصلاحين: `CHECK PASSED`.
 
 **(ب) `E2E (local frontend + backend)` — حمراء بعيب منتج في الرحلة 11. لم تُصلح (خارج نطاق هذه المهمة).**
 
