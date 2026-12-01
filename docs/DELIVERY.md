@@ -1,147 +1,131 @@
 # وثيقة التسليم — NEXUS AGENT OS / Delivery Document
 
-> **تنبيه تحديث الحالة (2026-11-29):** هذه الوثيقة snapshot تاريخي للتسليم السابق، وتحتوي أرقامًا/مسارات حالة لم تعد تصف رأس الشجرة الحالية (منها ادعاء غياب backend). للحالة الراهنة استخدم `docs/IMPLEMENTATION_STATUS.md`؛ لتثبيت وتشغيل التطوير `docs/INSTALL.md`؛ وللنشر `docs/DEPLOYMENT.md`. لم تُصحح جميع جداول هذا التقرير التاريخي في هذه المهمة، فلا تعتمد أرقام §7 أو الحالات الواردة فيه كتقرير عن هذا الرأس.
-
 | | |
 |---|---|
 | **المسار (Path)** | `docs/DELIVERY.md` |
 | **المشروع** | `nexus-agent-os` (المستودع `oldman-088/multi-agent-project`) · الإصدار `0.1.0` |
-| **المهمة** | `AATM-24930b64-b032-4d0c-aefe-0bc279492d99` — إتمام وثائق التسليم والتشغيل النهائي |
-| **المنفّذ** | Worker 6 — General Engineer |
-| **الأساس** | `fd2ad42bf4854d6557895413f3e97fee81d123bb` من `main` (= رأس `origin/main` لحظة التسليم) |
-| **الفرع** | `arena/c73b66c2-multi-agent-project` → pull request مُسوَّدة إلى `main` |
-| **الوثيقة الشقيقة** | `docs/RUNBOOK.md` (خطوات التشغيل والاشتراطات والتعامل مع الأعطال) |
-| **نطاق التسليم** | شريحة الوثائق التشغيلية فوق ما هو مُسلَّم فعلًا؛ **لا تُعلن هذه الوثيقة ميزة لم تُبنَ** |
+| **المهمة** | `AATM-069b35f2-4086-49aa-89ed-aa86cacfa76e` — تحديث وثائق التسليم النهائية مع فحص شامل |
+| **امتداد تسليم سابق** | تبني على `docs/DELIVERY.md` الذي سلّمته المهمة `AATM-24930b64-b032-4d0c-aefe-0bc279492d99` (PR #20) — لكنها **تستبدل محتواه** لأن جداوله أصبحت مضلِّلة |
+| **الأساس** | `bc299a42db4240c4a43e2cc0f31e663dc51713dc` من `main` (= رأس `origin/main` لحظة القياس) |
+| **الفرع** | `arena/0c8f6464-multi-agent-project` → pull request إلى `main` |
+| **الوثائق الشقيقة** | `docs/RUNBOOK.md` (التشغيل والأعطال) · `docs/IMPLEMENTATION_STATUS.md` (حالة كل مكوّن) · `docs/PROGRESS_REPORT.md` (النسب) · `docs/DEPLOYMENT.md` (النشر) |
+| **نطاق التسليم** | تحديث وثائقي فقط: لا كود إنتاجي جديد ولا ميزة جديدة. **التغيير الكودي الوحيد** هو إعادة توليد عقد OpenAPI (بيانات مُولَّدة من الكود نفسه) وإزالة تجميد بوابة التقرير على لقطة واحدة. |
 
-> **دليل العلامات:** `[pending]` = مذكور للمرجعية ولم يُسلَّم بعد في هذا المستودع. الحالات المعتمدة: **Complete** (مُنفَّذ + مُختبَر + يمرّ CI) · **Partial** (مُنفَّذ جزئيًا أو غير قابل للتشغيل لاعتماده على شريحة مُعلَّقة) · **Not started** · **Blocked**.
+> **دليل العلامات:** `[pending]` = مذكور للمرجعية ولم يُسلَّم بعد في هذا المستودع. الحالات المعتمدة: **Complete** (مُنفَّذ + مُختبَر + يمرّ البوابة على الرأس الحالي) · **Partial** (مُنفَّذ مع حد مذكور صراحة) · **Not started** · **Blocked**.
+>
+> **تعريف «الرأس الحالي»** في كل الأرقام أدناه: `bc299a42…` + تعديلات هذا الفرع. إن قرأت هذه الوثيقة على رأس أحدث، فالأرقام لقطة مؤرخة **2026-12-01**، والمصدر الجاري هو `docs/IMPLEMENTATION_STATUS.md` و`docs/PROGRESS_REPORT.md` (كلاهما مُحكوم ببوابة آلية).
+
+> **إخلاء مسؤولية تحريري:** اللقطات السابقة من هذه الوثيقة كانت تصف المستودع بأن `backend/` غير موجود وأن 15 وثيقة `[pending]` — وهذا **لم يعد صحيحًا** منذ PR #21/#22/#23. أُعيد بناء الوثيقة بالكامل؛ لم يُحفظ أي جدول تاريخي منها لأن كل جدول كان يحمل ادعاءً باطلًا. تاريخ التغييرات في `docs/DEVELOPMENT_LOG.md`.
 
 ---
 
 ## 1. ملخّص التسليم (Executive summary)
 
-تُسلَّم اليوم **وثيقتان تشغيليتان مُتحقَّق منهما آليًا** فوق نواة عاملة تتألف من شريحة الواجهة الأمامية، وعقدَين مبرمَجَين (REST وسجل المهام)، ومحرّك تدقيق سجل المهام، وبوابة جودة، وخط CI بأربع مهام. لا يُسلَّم في هذا الدفع أي كود إنتاجي جديد عدا فحص تعاقد الوثائق (`tests/ci/check-delivery-docs.mjs`) وتوسيع مُرشِّحَين `paths` في CI ليشملا `docs/**`.
+المشروع **ليس** مشروعًا فارغًا ولا نموذجًا أوليًا: النواة الخلفية (FastAPI + SQLAlchemy/Alembic + WebSocket)، والواجهة (React/Vite بثلاث لغات وRTL/LTR)، وجسر المتصفح المحلي (loopback فقط)، والمستخدم النصي، ومحرك التنسيق (DAG + جدولة بلا تعارض)، وكومة حاويات محلية، وخط CI بسبع وظائف — **كلها موجودة في الشجرة**. `789` اختبار بايثون و`141` اختبار واجهة و`155` اختبار userscript تمرّ محليًا على هذا الرأس.
 
-حاصل الفحص النهائي (§7): **كل البوابات خضراء**، وادّعاءات الوثيقتين مطابقة للواقع ماديًا — وهذا هو بند القبول «تم فحص النشر النهائي ضد الوثائق ومرّ بنجاح».
+لكن التسليم **ليس** شهادة جاهزية إنتاجية، ولا شهادة خضرة CI كاملة. الحقائق الثلاث التي يجب أن تُقرأ مع كل رقم أدناه:
+
+1. **وظيفتان من سبع في CI حمراوان على رأس القياس.** إحداهما (`check`) أُصلحت في هذا الفرع (عقد OpenAPI متقادم)؛ والأخرى (`e2e`) **ما زالت حمراء** بعيب منتج في الرحلة 11 لم تُصلحه هذه المهمة (التفصيل §7.2).
+2. **النشر الإنتاجي غير منفَّذ.** الكومة الحاوية محلية ومُختبَرة في CI، لكن لا TLS، ولا سجل صور، ولا نسخ احتياطي مُجرَّب، ولا `downgrade -1` على PostgreSQL.
+3. **حلقة الفريق البرمجي الكاملة (worktree → draft PR → دمج بموافقة بشرية) غير منفَّذة.** محرك التنسيق والجدولة مُختبَران، لكنهما لا ينشئان PR ولا يدمجان.
 
 | البند | العدد | الحالة |
 |---|---|---|
-| قطع مُسلَّمة (Complete) | 15 | ✅ |
-| قطع جُزئية / غير قابلة للتشغيل (Partial) | 1 | ⚠️ |
-| قطع غير مُسلَّمة في جدول §2 (Not started) | 1 | ⛔ |
-| شرائح ووثائق مفقودة مُفصَّلة في §3.1 | 10 | ⛔ |
-| مهام معلقة في سجل المهام | 16 `ready` + 1 `in_progress` (من 18) | انظر §3.3 |
+| شرائح `docs/IMPLEMENTATION_STATUS.md` §1 | 24 صفًّا: 11 `Complete` · 10 `Partial` · 3 `Not started` | 76% مرجَّح |
+| وثائق §2 | 9 صفوف: 9 `Complete` | 100% |
+| مراحل `docs/SPEC.md` §6 | 8: 6 `Partial` · 1 `Not started` · 1 `Blocked` | 38% |
+| مصفوفة القبول `docs/ACCEPTANCE.md` §2+§3 | 27 صفًّا | 94% |
+| طلبات السحب | 45 مدمجة · 6 مفتوحة (من 51) | — |
+| سجل المهام `docs/ORCHESTRATION.md` §5.1 | 18 سجلًا: 1 `done` · 1 `in_progress` · 16 `ready` | متأخر بشدة (§7.4) |
 
 ---
 
 ## 2. القطع المنجزة (Delivered pieces)
 
-كل سطر أدناه **فُحص بتشغيله**، لا بقراءته فقط.
+كل سطر أدناه له **دليل قابل للتكرار** — أمر أو ملف أو نتيجة CI — لا مجرد ادعاء.
 
 | # | القطعة | المسارات | الدليل القابل للتكرار | الحالة |
 |---|---|---|---|---|
-| 1 | المواصفة المرجعية | `docs/SPEC.md` | مرجع على القراءة في كل بوابة؛ 768 سطرًا، §§0–14 + ملحق A | Complete |
-| 2 | عقد واجهة API | `docs/API.md` | جدول 12 نقطة endpoint قابل للتحليل آليًا + `frontend/src/api/client-contract.test.ts` | Complete |
-| 3 | عقد سجل المهام | `docs/ORCHESTRATION.md` | 8 قواعد تدقيق + مثالان يُتحقَّق منهما في `tests/orchestrator/test_manifest.py` | Complete |
-| 4 | محرّك سجل المهام | `orchestrator/manifest.py` | `load_manifest`/`parse_manifest`/`ready_tasks` + `ManifestError` + كشف الدورات (Kahn) | Complete |
-| 5 | اختبارات المحرّك والتعاقد | `tests/orchestrator/test_manifest.py` | `bash scripts/check.sh tests` → **46 passed** | Complete |
-| 6 | شريحة الواجهة الأمامية | `frontend/src/App.tsx`, `frontend/src/pages/Chat.tsx`, `frontend/src/pages/Agents.tsx`, `frontend/src/styles.css` | 3 مسارات (`/`, `/chat`, `/agents`) بحالات loading/error حقيقية، و`frontend/index.html` بـ `lang="ar" dir="rtl"` | Complete |
-| 7 | عميل API المُوثَّق (طبقة الشبكة الوحيدة) | `frontend/src/api/client.ts` | `API_ENDPOINTS` = جدول العقد حرفيًا؛ `ApiError`؛ `204` بلا جسم؛ تعبئة `{id}` مع `encodeURIComponent` | Complete |
-| 8 | حراسة «لا شبكة خارج العميل» | `frontend/src/__tests__/no-direct-api-calls.test.ts` | يُحمِّر البناء على أي `fetch` داخل الصفحات — **مرّ** | Complete |
-| 9 | بوابة الجودة | `scripts/check.sh`, `pyproject.toml` | `ruff check` + `ruff format --check` + `mypy` (strict) + `pytest`؛ يلتقط `.venv/bin/python` تلقائيًا | Complete |
-| 10 | خط CI | `.github/workflows/ci.yml` | 4 مهام (`validate`, `typecheck`, `check`, `e2e`)، حرّاس `hashFiles` على الخطوات، انتظار صحة بـ 60 محاولة | Complete |
-| 11 | مُدقّق تكوين CI | `tests/ci/check-ci-workflow.mjs` | `node tests/ci/check-ci-workflow.mjs` → **31 passed, 0 failed** (27 قائمة + 4 أُضيفت هنا لتثبيت بوابة الوثائق) | Complete + مُحدَّث |
-| 12 | حزمة رحلات E2E | `tests/e2e/spec_journeys.spec.ts`, `playwright.config.ts` | 8 رحلات × مشروعَين (`chromium`, `mobile-chrome`)؛ **مكتوبة وغير قابلة للتنفيذ**: لا خلفية ولا متصفحات في بيئة التسليم | Partial |
-| 13 | **كتاب التشغيل** | `docs/RUNBOOK.md` | 12 قسمًا: اشتراطات، تشغيل، منافذ، حاويات، خط النشر، E2E، 23 عطلًا موثَّقًا، مصفوفة إعادة تشغيل، سجل تحقّق، حدود التشغيل، مسار التصعيد | Complete — **هذا التسليم** |
-| 14 | **وثيقة التسليم** | `docs/DELIVERY.md` | هذا الملف | Complete — **هذا التسليم** |
-| 15 | **فحص تعاقد الوثائق التشغيلية** | `tests/ci/check-delivery-docs.mjs` | يفحص بنية الوثيقتين، وأوامر npm، ومساراتهما، وتوافقها مع `vite.config.ts`/`playwright.config.ts`/CI وتكوين الحاويات الفعلي | Complete — **هذا التسليم** |
-| 16 | CI يعمل على `docs/**` وبوابة الوثائق فيه | `.github/workflows/ci.yml` (`on.push.paths`, `on.pull_request.paths`, خطوة في `validate`) | إضافة `docs/**` إلى المُرشِّحَين + خطوة `node tests/ci/check-delivery-docs.mjs` في `validate`؛ ويُثبِّتهما 4 فحوصات جديدة في `tests/ci/check-ci-workflow.mjs` | Complete — **هذا التسليم** |
-| 17 | i18n ثنائي الاتجاه (ar/en/fa) و axe/RTL | — | مطلوب في `docs/SPEC.md §8.2`؛ لا `i18next` ولا حزم `axe`/`eslint` في `package.json` | Not started |
+| 1 | المواصفة المرجعية | `docs/SPEC.md` | §§0–14 + ملحق A؛ مرجع لكل بوابة | Complete |
+| 2 | الواجهة الخلفية FastAPI + `/api/health` | `backend/app/main.py`, `backend/app/api/` | `tests/acceptance/`, `tests/test_spec_conformance.py`؛ `curl $API_BASE_URL/api/health` | Complete |
+| 3 | المصادقة والجلسات وRBAC | `backend/app/api/routes_auth.py`, `backend/app/api/deps.py`, `backend/app/core/security.py` | `tests/test_spec_conformance.py` (401/403 وعزل المنظمات) | Complete |
+| 4 | قاعدة البيانات والترحيلات | `backend/app/core/db.py`, `backend/alembic/` | `tests/test_deployment_upgrade_rollback.py` (دورة `upgrade head → downgrade base → upgrade head` + `downgrade -1`) | Complete |
+| 5 | تكافؤ PostgreSQL 16 | `backend/alembic/env.py`, `tests/test_postgres_parity.py` | مهمة `check` في CI (مع `NEXUS_TEST_POSTGRES_URL` وخدمة `postgres`): مقارنة المخطط بـORM وبـSQLite | Partial — لا نشر إنتاجي |
+| 6 | التشغيلات والأحداث وWebSocket | `backend/app/api/routes/events.py`, `backend/app/api/routes_runs.py`, `backend/app/events/bus.py` | `tests/acceptance/`؛ `@application.websocket("/ws/runs/{run_id}")` في `backend/app/main.py` | Partial — fan-out داخل العملية |
+| 7 | المحرك التنفيذي ReAct والأدوات | `backend/app/runtimes/native_react.py`, `backend/app/tools/gateway.py` | `tests/acceptance/`, `tests/test_spec_conformance.py` | Complete |
+| 8 | إيقاف الطوارئ | `backend/app/api/routes_ops.py`, `backend/app/runtimes/native_react.py` | `tests/test_spec_conformance.py` + اختبارات الواجهة | Complete |
+| 9 | عقد OpenAPI الملتزم | `backend/openapi.json`, `docs/openapi.json`, `scripts/export_openapi.py` | `tests/test_openapi.py` — يُلزم تطابق الملف مع التطبيق الحيّ (49 مسارًا) | Complete |
+| 10 | الواجهة الأمامية (8 شاشات) | `frontend/src/App.tsx`, `frontend/src/pages/`, `frontend/src/api/client.ts` | `npx vitest run` → **141 passed / 14 ملفًا**؛ `npx tsc --noEmit` → 0؛ `npm run build` | Partial — بعض التفاعلات تحتاج مزوّدًا حيًّا |
+| 11 | ثلاث لغات + RTL/LTR + axe/WCAG | `frontend/src/i18n/`, `frontend/src/styles.css`, `tests/a11y/` | مهمة CI `a11y`؛ `node tests/ci/check-a11y-snapshots.mjs` (**29**)؛ `node tests/ci/check-i18n-gate.mjs` (**37**)؛ لقطات `docs/screenshots/a11y/` (7 `ar` + 7 `en` + 2 `fa`) | Partial — لا مقارنة بكسل |
+| 12 | جسر المتصفح المحلي (loopback فقط) | `integrations/browser_bridge/` | `tests/test_browser_bridge_app.py`؛ المشغّل المستقل `integrations/browser_bridge/src/app.py` مع `GET /health` | Partial — لا وحدة systemd؛ **الرحلة 11 حمراء** |
+| 13 | المستخدم النصي (userscript) | `integrations/userscript/src/`, `integrations/userscript/adapters/` | `npm run test:userscript` → **155 passed / 9 ملفات**؛ `tests/test_userscript_bundle.py` | Partial — لم يُثبت داخل Tampermonkey |
+| 14 | مزوّد وهمي لاختبار المتصفح | `integrations/mock-provider/` | يُستخدم في اختبارات userscript (jsdom) | Complete — كنطاق اختبار |
+| 15 | محرك التنسيق: DAG + جدولة بلا تعارض | `backend/app/orchestrator/{dag,scheduler,qa}.py`, `orchestrator/{engine,manifest,scheduler,state}.py` | `tests/orchestrator/` + `apps/backend/tests/` من داخل `bash scripts/check.sh`؛ مهمة `run_qa_checks` في CI | Partial — لا worktree/PR |
+| 16 | شريحة workflows (محرك سير العمل) | `apps/backend/app/workflows/` (13 وحدة), `docs/WORKFLOWS.md` | `apps/backend/tests/` (150 اختبارًا) | Partial — لا Studio ولا `packages/contracts` |
+| 17 | كومة الحاويات المحلية | `docker-compose.yml`, `infrastructure/docker/backend.Dockerfile`, `infrastructure/docker/frontend.Dockerfile`, `infrastructure/docker/backend-entrypoint.sh` | مهمة CI `containers` (`docker compose config` + إقلاع + فحص صحة) + `tests/acceptance/test_container_config.py` | Complete — محليًا فقط |
+| 18 | بوابة الجودة `scripts/check.sh` | `scripts/check.sh`, `pyproject.toml` | `bash scripts/check.sh` → **`CHECK PASSED`**: ruff + format + mypy strict على 76 ملفًا + pytest **789 passed / 11 skipped / 4 xfailed** | Complete |
+| 19 | خط CI بسبع وظائف | `.github/workflows/ci.yml` | `node tests/ci/check-ci-workflow.mjs` (**50**)؛ الوظائف: `validate`, `typecheck`, `check`, `run_qa_checks`, `e2e`, `a11y`, `containers` | Complete — لكن `e2e` حمراء حاليًا (§7.2) |
+| 20 | بوابات الوثائق الثلاث | `tests/ci/check-delivery-docs.mjs`, `tests/ci/check-required-docs.mjs`, `tests/ci/check-progress-report.mjs` | **54 / 53 / 113** فحصًا، صفر إخفاق — نُفِّذت في هذه الجلسة | Complete |
+| 21 | الأدلة الأمنية | `docs/security/REVIEW.md`, `docs/security/SECURITY.md` | `node tests/ci/check-required-docs.mjs` يشترط تهديدًا/loopback/CAPTCHA | Complete — مراجعة مكتبية، ليست pentest |
 
-**أمانة الأرقام:** 46 (pytest) + 21 (vitest) + 31 (مُدقّق CI) + 60 (فحص الوثائق) = هذه هي كامل التغطية الآلية المُنفَّذة في §7. لا يوجد اختبار مُعطَّل، ولا رقم مبالغ فيه، ولا نتيجة منسوخة من تسليم سابق.
+**أمانة الأرقام:** مجموع التغطية الآلية المُنفَّذة فعليًا في هذه الجلسة = **789** (بايثون) + **141** (Vitest) + **155** (userscript) + **54 + 53 + 113** (بوابات الوثائق) + **50** (مدقق CI) + **29** (لقطات a11y) + **37** (i18n) = **1,421** فحصًا. ولا رقم منها منقول من جلسة سابقة؛ الأرقام في §7 هي مخرجات الأوامر نفسها.
 
 ---
 
 ## 3. غير المُسلَّم (Explicitly not delivered)
 
-### 3.1 شرائح مفقودة من المستودع (بناؤها لم تبدأ)
+### 3.1 شرائح غير منفَّذة (بناؤها لم يبدأ)
 
 | القطعة | المسار المستهدف | الحالة | العائق |
 |---|---|---|---|
-| خلفية FastAPI + `/api/health` ونقاط العقد الـ12 | `backend/app/main.py` `[pending]` | Not started | لا مجلد `backend/`؛ مهمة `AATM-e7410b2b` ما زالت `ready` |
-| الترحيلات وطبقة البيانات | `backend/alembic.ini` `[pending]` | Not started | يعتمد على شريحة الخلفية |
-| الجسر المحلي للمتصفح + القران | `integrations/browser-bridge/` `[pending]` | Not started | `AATM-9487748c` ما زالت `ready` |
-| مستخدم السكربت ومحوِّلات YAML | `integrations/userscript/` `[pending]` | Not started | الطور 1 من المواصفة |
-| مزوّد الوهم للاختبارات | `integrations/mock-provider/` `[pending]` | Not started | شرط لرحلات المتصفح |
-| طاولات التنفيذ والعمّال | `workers/execution/` `[pending]` | Not started | — |
-| العقد المشتركة (JSON Schema) | `packages/contracts/` `[pending]` | Not started | الواجهة تملك عقدها يدويًا حاليًا |
-| غلاف سطح المكتب (Electron) | `apps/desktop/` `[pending]` | Not started | `docs/SPEC.md §4.1` |
-| **تكوين الحاويات** (compose + Dockerfiles) | `docker-compose.yml`, `infrastructure/docker/` `[pending]` | Not started | ثلاث مهام `ready`: انظر §3.2 |
-| وثائق `docs/SPEC.md §11`/§6 الإلزامية (15 وثيقة) | `docs/ADAPTERS.md` · `docs/ARCHITECTURE_RESEARCH.md` · `docs/DEPENDENCY_AUDIT.md` · `docs/DEPLOYMENT.md` · `docs/DEVELOPMENT.md` · `docs/DEVELOPMENT_LOG.md` · `docs/IMPLEMENTATION_STATUS.md` · `docs/INSTALL.md` · `docs/PROTOCOL.md` · `docs/SOURCE_CODE_REUSE_AUDIT.md` · `docs/SYSTEM_DESIGN.md` · `docs/TECHNICAL_DECISIONS.md` · `docs/UI_GUIDE.md` · `docs/security/REVIEW.md` · `docs/security/SECURITY.md` — **كلها `[pending]`** | Not started | المواصفة تُلزم بها ولا واحد منها موجود؛ لذلك تكون `docs/DELIVERY.md` هذه هي المرجع الحالي للحالة وخطة النشر |
+| غلاف سطح المكتب (Electron) | `apps/desktop/` (غير موجود) | Not started | لا `electron` في `package.json`؛ لذلك أمر تشغيل سطح المكتب المطلوب في DoD المرحلة P2 (سكربت باسم `desktop`) **غير موجود** |
+| الذاكرة/المعرفة/MCP/الجدولة (طور P6) | `backend/app/{memory,knowledge,mcp,schedules}/` (غير موجودة) | Not started | `knowledge_search` يعيد `not configured` عمدًا |
+| Studio/المحرر البصري لسير العمل | `packages/contracts/` (غير موجود) | Not started | محرك `apps/backend/app/workflows/` مُسلَّم، أما المحرر البصري فلا |
+| النشر الإنتاجي الموثوق | `docs/DEPLOYMENT.md` §5 (إجراء موثَّق) | Not started | لا TLS داخل الشجرة، لا registry/توقيع، لا نسخ احتياطي مُجرَّب |
 
-### 3.2 مهام الحاويات في سجل المهام (هي سبب بند §6 في `docs/RUNBOOK.md`)
+### 3.2 ما وُصف سابقًا بأنه «الحاويات» وصار **مُسلَّمًا**
 
-| معرّف المهمة | العنوان | الحالة |
-|---|---|---|
-| `AATM-ed0b0d16-e474-4271-93f1-7c3651a0fda1` | Docker stack: compose file, service Dockerfiles, deployment docs, static validation tests | `ready` |
-| `AATM-d899439f-9373-4444-9578-ef1c5f58bb9b` | Local runtime environment: compose stack, service images, environment template and deployment guide | `ready` |
-| `AATM-dbde89d3-56d3-4e53-8ea4-c7cfa914bc71` | Docker environment and local deployment | `ready` |
+اللقطات السابقة كانت تعلن «تكوين الحاويات الحالي = لا شيء» وتُدرج ثلاث مهام معلّقة (`AATM-ed0b0d16`، `AATM-d899439f`، `AATM-dbde89d3`). **هذا لم يعد صحيحًا:** PR #29 (`AATM-cd55e4a7`) وPR #46 (`AATM-d6454199`) سلّما `docker-compose.yml` و`infrastructure/docker/backend.Dockerfile` و`infrastructure/docker/frontend.Dockerfile` و`infrastructure/docker/backend-entrypoint.sh` و`.dockerignore` و`.env.example`، ومهمة `containers` في CI تبني الكومة وتقلعها وتتحقق من صحة الخدمات الثلاث (`db`/`backend`/`frontend`). **الحد الصادق:** هذا تشغيل محلي محاكى — ليس نشرًا إنتاجيًا (§3.1).
 
-**الاستنتاج التسليمي:** «تكوين الحاويات الحالي للمشروع» = **لا شيء**. الوثيقتان مبنيتان على هذا الواقع حرفيًا، ومُحصَّنتان بفحص آلي يمنع ادّعاء `docker compose up` قبل تسليمه (مجموعة «Container-configuration consistency» في `tests/ci/check-delivery-docs.mjs`).
+### 3.3 ما هو مذكور كهدف في المواصفة ولم يُسلَّم
 
-### 3.3 وضعية سجل المهام (الأرقام مأخوذة من `docs/ORCHESTRATION.md` §5.1 ومُتحقَّق منها بالمُدقّق المُسلَّم)
-
-```text
-18 مهمة إجمالًا  →  16 ready  ·  1 in_progress  ·  1 done
-```
-
-المُتحقَّق منه فعليًا: تحليل المثالَين من الوثيقة وتشغيل `parse_manifest` عليهما (السطر ما قبل الأخير من جدول §7).
+`docs/SPEC.md §10` يصف `infrastructure/docker` وملف compose — كلاهما موجود الآن. أما ما يبقى هدفًا غير مُسلَّم: `apps/desktop/` `[pending]`، و`packages/contracts/` `[pending]`، وأي مسار ذاكرة/معرفة/MCP `[pending]`.
 
 ---
 
 ## 4. خطة النشر (Deployment plan)
 
-### 4.1 مبادئ النشر المطبَّقة الآن
+### 4.1 مبدأ النشر المطبَّق الآن
 
-1. **وحدتا النشر:** العملية المباشرة (ما يفعله CI: واجهة بخادم Vite وملفات `npm run build` الثابتة وخلفية uvicorn) **وكومة الحاويات** التي سُلِّمت في `AATM-cd55e4a7` (§10): `docker-compose.yml` بصورتين ومجموعة PostgreSQL 16 مع فحص صحة لكل خدمة. لا تُعرَّف وحدة النشر الثالثة (Electron) بعد.
-2. **لا نشر بدون بوابة خضراء** على نفس commit الرأس: `validate` + `typecheck` + `check`؛ و`e2e` تُقبَل خضراء-متخطّية ما دامت الخلفية غير مُسلَّمة.
-3. **الأسرار خارج git دائمًا:** `env:VAR_NAME` فقط؛ قيم CI مؤقَّتة صالحة للـ runner فقط.
-4. **الدمج بيد المدير** عند اخضرار CI؛ لا force-push ولا تعطيل حماية (`AGENTS.md` §3).
+1. **وحدتا نشر محليتان:** (أ) العملية المباشرة — uvicorn للخلفية + خادم Vite للواجهة (وهو ما يفعله CI في مهمة `e2e`)؛ (ب) كومة الحاويات — `docker compose up -d --build` مع PostgreSQL 16 وفحص صحة لكل خدمة.
+2. **لا نشر بدون بوابة خضراء** على نفس commit الرأس: `validate` + `typecheck` + `check`. **في وضع اليوم لا تُدمج شريحة جديدة ما دام `e2e` أحمر** (§7.2) إلا بإصلاحه.
+3. **الأسرار خارج Git دائمًا:** `env:VAR_NAME` فقط؛ قيم CI مؤقتة صالحة للـrunner فقط؛ `.env.example` بلا قيم.
+4. **الجسر على `127.0.0.1` حصرًا:** نشر حاوية جسر مكشوفة يخالف `docs/SPEC.md §3.2` ويرفضه `integrations/browser_bridge/protocol.py`. لذلك لا خدمة جسر في `docker-compose.yml`.
+5. **الدمج بيد المدير** عند اخضرار CI؛ لا force-push ولا تعطيل حماية (`AGENTS.md` §3).
 
-### 4.2 الخطوات المتسلسلة للنشر
+### 4.2 الخطوات المتسلسلة (محليًا، مُتحقَّقة)
 
-| # | الخطوة | الأمر / الإجراء | معيار النجاح | تُنفَّذ اليوم؟ |
+| # | الخطوة | الأمر | معيار النجاح | تُنفَّذ اليوم؟ |
 |---|---|---|---|---|
-| 0 | فحص البيئة وتسجيله | OS + Python + Node + **توفّر Docker** | نتيجة موثَّقة في §7 | ✅ |
-| 1 | تثبيت نظيف | `npm ci` ثم `pip install -e ".[test]"` (أو venv) | exit 0 | ✅ |
-| 2 | البوابات الثلاث | `bash scripts/check.sh` · `npx tsc --noEmit` · `npm test` | `CHECK PASSED` / صامت / 21 passed | ✅ |
-| 3 | فحص تكوين CI والوثائق | `node tests/ci/check-ci-workflow.mjs` + `node tests/ci/check-delivery-docs.mjs` | خضراوان | ✅ |
-| 4 | بناء أثر الإنتاج للواجهة | `npm run build` | `frontend/dist` مبنيّ من `frontend` | ✅ |
-| 5 | تقديم الملفات الثابتة | خادم ثابتات مع **وكيل `/api` → `:8000`** | `GET /` = 200 و`GET /api/...` يمرّر | ⚠️ يدوي (لا خادم تقديم مُسلَّم) |
-| 6 | تشغيل الخلفية | `alembic upgrade head` ثم uvicorn على `127.0.0.1:8000` | `curl $API_BASE_URL/api/health` = 200 | ⛔ **Blocked**: الشريحة غير مُسلَّمة `[pending]` |
-| 7 | تحقّق الكومة | `curl` على `/api/agents` عبر منفذ الواجهة (الوكيل + الخلفية سويًا) | 2xx | ⛔ (البند 6 شرط لها) |
-| 8 | رحلات E2E | `npx playwright test` | 8 رحلات × مشروعان | ⛔ (البند 6 شرط لها) |
-| 9 | النشر عبر الحاويات | `docker compose config --quiet` ثم `docker compose up -d --build` | صحّة الخدمات (حالة `healthy` الثلاث) + `GET /api/health` = 200 | ✅ مُسلَّم (§10) — الإقلاع مُتحقَّق منه في مهمة `containers`؛ ⛔ يبقى تعريض خارجي بلا TLS |
-| 10 | إقفال الوثائق | تحديث §6 و§10 من `docs/RUNBOOK.md` و§4 هنا عند كل شريحة جديدة | فحص الوثائق يبقى أخضر | ✅ لهذا الدفع |
+| 0 | بيئة | `npm ci` ثم `python3 -m venv .venv` و`.venv/bin/pip install -e ".[test]"` | exit 0 | ✅ |
+| 1 | الأنواع | `npm run typecheck` | صامت | ✅ |
+| 2 | بوابة الجودة | `bash scripts/check.sh` | `CHECK PASSED` | ✅ |
+| 3 | اختبارات الواجهة | `npm test` | 141 نجحت | ✅ |
+| 4 | حزمة userscript | `npm run build:userscript` ثم `npm run test:userscript` | 155 نجحت | ✅ |
+| 5 | بوابات الوثائق | `node tests/ci/check-delivery-docs.mjs` · `check-required-docs.mjs` · `check-progress-report.mjs` | خضراء ثلاثتها | ✅ |
+| 6 | بناء أثر الإنتاج | `npm run build` | `frontend/dist` مبنيّ | ✅ |
+| 7 | الترحيلات | `cd backend && alembic upgrade head` | exit 0 | ✅ |
+| 8 | تشغيل الخلفية | `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000` | `curl /api/health` = 200 | ✅ (كما في CI) |
+| 9 | الكومة الحاوية | `docker compose config --quiet` ثم `docker compose up -d --build` | ثلاث خدمات `healthy` + `/api/health` = 200 | ⚠️ **في CI فقط** — لا Docker في بيئة هذه الجلسة |
+| 10 | رحلات E2E | `npx playwright test` | 88 نجحت | ⛔ **حمراء**: 86/88 (§7.2) |
+| 11 | النشر الإنتاجي | TLS + مدير أسرار + نسخ احتياطي — `docs/DEPLOYMENT.md` §5 | بوابة §6 من `docs/DEPLOYMENT.md` | ⛔ غير منفَّذ |
 
-### 4.3 النشر عند تسليم الحاويات (نُفِّذ هذا المخطط حرفيًا في §10)
+### 4.3 التراجع (Rollback)
 
-1. خدمة `web`: بناء متعدد المراحل (`npm ci && npm run build` ثم صورة ثابتة تقدّم `frontend/dist`) مع **وكيل `/api`** إلى `backend`.
-2. خدمة `backend`: صورة Python 3.12، `pip install -e .`، ثم الترحيلات في `entrypoint` قبل uvicorn، ومجلد بيانات مُسمًّى (named volume) لملف SQLite، فلا يُضمَّن الملف داخل الصورة.
-3. خدمة `bridge`: **ربط على `127.0.0.1` فقط**. نشر حاوية جسر مكشوفة على الشبكة يُخالف `docs/SPEC.md §3.2` وترفضه المراجعة.
-4. لا Redis ولا RabbitMQ في الوضع الافتراضي (طابور/ناقل داخل العملية). SQLite (WAL) يبقى الوضع المحلي الافتراضي خلف `NEXUS_DATABASE_URL`، وPostgreSQL 16 مُسلَّم كخدمة `db` داخل الكومة للتعددية — `docs/SPEC.md §4.2`؛ Redis خيارًا خلف نفس الواجهات ولم يُهَيَّأ.
-5. صحّة الخدمات: فحص صحة يستعلم `/api/health` مع `depends_on: condition: service_healthy`.
-6. الأسرار: `env_file` مُستثنى من git + `env:VAR_NAME`؛ لا قيم داخل ملف compose.
-7. **بوابة نشر إضافية في CI:** فحص ثابت لملف compose قبل أي إقلاع، ثم إقلاع + فحص صحة بنفس حلقة `wait_http`.
-8. التراجع: وسم كل صورة بـ SHA الرأس؛ التراجع = إعادة الإقلاع بالوسم السابق. لأثر الملفات الثابتة: إعادة بناء commit السابق. لا رجوع بالمخطط إلا عبر `alembic downgrade -1` مُوثَّق كما تطلبه `docs/SPEC.md §9`.
-
-### 4.4 خطة ما بعد التسليم (الترتيب الأدنى الذي يفتح المسارات المُعطَّلة)
-
-1. `AATM-e7410b2b` (الخلفية + العقد) → تفتح البنود 6–8 من §4.2.
-2. `AATM-0eecd025` و`AATM-6223cccd` (سطح REST للوكلاء والدردشة والجري والموافقات) → تفعّل رحلَتَي الدردشة والجدول الزمني.
-3. `AATM-1dbc5f1d` + `AATM-6e8b401c` (هيكل `apps/web` والشاشات + i18n/RTL) → تفعّل رحلة الاتجاهات الثامنة.
-4. `AATM-c73bfd0e` (محرّك التنسيق) → يستهلك `orchestrator/manifest.py` المُسلَّم.
-5. `AATM-ed0b0d16` + `AATM-d899439f` + `AATM-dbde89d3` (الحاويات) → تفعّل البند 9 من §4.2، ويُلغى تحذير §6 من `docs/RUNBOOK.md`.
-6. `AATM-732b98ff` و`AATM-7a3d63bb` و`AATM-e4103400` (i18n/a11y ومطابقة المواصفة) → تُغلِق الفجوات الباقية.
+- **الصور:** وسم كل صورة بـSHA الرأس؛ التراجع = إعادة الإقلاع بالوسم السابق.
+- **المخطط (SQLite):** `alembic downgrade -1` (دورة كاملة مُختبَرة في `tests/test_deployment_upgrade_rollback.py`).
+- **المخطط (PostgreSQL):** `downgrade -1` **غير مُنفَّذ ولا مُختبَر** على PostgreSQL؛ ترحيل واحد فقط في الشجرة، والبوابة تحتاج مرحلَين.
+- **قاعدة البيانات:** `docker compose down -v` = **محو للبيانات**؛ لا يُنفَّذ دون موافقة المشغّل.
 
 ---
 
@@ -149,17 +133,17 @@
 
 | الفئة | المتطلب | المرجع المُثبَت |
 |---|---|---|
-| زمن التشغيل | Python ≥3.11 (CI: 3.12) · Node 20 · npm | `requires-python` في `pyproject.toml`، و`setup-node@v4: "20"` |
-| المنافذ | `:3000` للواجهة على `0.0.0.0` · `:8000` للخلفية · `API_BASE_URL` يقود الوكيل | `vite.config.ts`, `playwright.config.ts`, CI |
-| الشبكات | لا `localhost` في مصدر الواجهة؛ مسارات نسبية `/api` و`/ws` فقط | `AGENTS.md` §6 + `frontend/src/__tests__/no-direct-api-calls.test.ts` |
-| البيانات | ملف SQLite بمسار **مُطلق**؛ المخطط من `alembic upgrade head`. في الحاويات: حجم مُسمًّى `postgres-data` لـPostgreSQL | متغيّر CI `NEXUS_DATABASE_URL` + `docker-compose.yml` |
-| الحاويات | صور بلا root، منافذ على `127.0.0.1` حصرًا، فحوص صحة، ولا سرّ في ملف حاويات (كلها مفحوصة آليًا) | `infrastructure/docker/*.Dockerfile` + `tests/acceptance/test_container_config.py` |
-| الأسرار | `NEXUS_JWT_SECRET` و`NEXUS_ENCRYPTION_KEY` — لا تُلتزمان أبدًا | تعليق CI نفسه: «throwaway runner values, not real credentials» |
-| الجودة | `scripts/check.sh` (style+types+tests) + `tsc --noEmit` + `npm test` + فحوص `tests/ci/**` | `docs/SPEC.md §9` |
-| المراقبة | إشراف الحاويات عبر فحوص الصحة و`restart: unless-stopped`؛ لا إشراف خدمة ذاتي على المضيف ولا مُجمِّع سجلات؛ المراقبة اليوم = سجلات `wait_http`/`docker compose logs` ومجموعات السجل في CI | `docs/SPEC.md §13.3` (هدف) مقابل الواقع |
-| قطع الخدمة | kill switch **غير مُسلَّم**؛ الإجراء اليدوي: قتل العملية ثم إعادة الخادم | لا أمر ولا نقطة API مُسلَّمة |
-| الأمان | الجسر على `127.0.0.1` حصرًا + تحقّق `Origin` + لا تسجيل لمحتوى الـ prompt — **متطلبات عقد** وتنفيذها `[pending]` | `docs/SPEC.md §3.2` |
-| اتّساق الوثائق | فحوص `tests/ci/**` يجب أن تبقى خضراء؛ أي تغيير في `vite.config.ts`/CI/`package.json` **يُلزم** تحديث الوثيقتين في نفس الـ PR | `tests/ci/check-delivery-docs.mjs` |
+| زمن التشغيل | Python ≥3.11 (CI: 3.12) · Node 22 · npm | `requires-python` في `pyproject.toml`، و`setup-node@v4: "22"` في CI |
+| المنافذ | `:3000` للواجهة · `:8000` للخلفية · `API_BASE_URL` يقود الوكيل | `vite.config.ts`, `playwright.config.ts`, `.github/workflows/ci.yml` |
+| الشبكات | لا `localhost`/`127.0.0.1` في مصدر الواجهة؛ مسارات نسبية `/api` و`/ws` فقط | `AGENTS.md` §6 + `frontend/src/__tests__/no-direct-api-calls.test.ts` |
+| البيانات | ملف SQLite بمسار مُطلق؛ المخطط من `alembic upgrade head`؛ في الحاويات حجم مُسمًّى `postgres-data` | `docker-compose.yml` + متغيّر CI `NEXUS_DATABASE_URL` |
+| الحاويات | صور بلا root، منافذ على `127.0.0.1`، `no-new-privileges`، فحوص صحة، ولا سرّ في ملف الحاويات | `docker-compose.yml` + `tests/acceptance/test_container_config.py` |
+| الأسرار | `NEXUS_JWT_SECRET` و`NEXUS_ENCRYPTION_KEY` — لا تُلتزمان أبدًا؛ القيم في CI مؤقتة | تعليق CI نفسه: «throwaway runner values, not real credentials» |
+| Jلسة الإنتاج | cookie الجلسة يضبط `HttpOnly` و`SameSite=Lax` لكن **لا `Secure`** ⇒ يلزم تعديل قبل HTTPS إنتاجي | `docs/DEPLOYMENT.md §4` |
+| الجودة | `scripts/check.sh` (style+types+tests) + `npm run typecheck` + `npm test` + بوابات `tests/ci/**` | `docs/SPEC.md §9` |
+| المراقبة | لا مجمِّع سجلات ولا مراقبة خدمة ذاتية؛ المتاح `GET /health` و`GET /diagnostics/logs` على الجسر، و`docker compose logs`/`ps` | `docs/SPEC.md §13.3` (هدف) مقابل الواقع |
+| قطع الخدمة | إيقاف الطوارئ داخل التطبيق مُسلَّم (DB-backed)؛ لا kill switch على مستوى العملية/الخدمة | `backend/app/api/routes_ops.py` |
+| اتّساق الوثائق | أي تغيير في حالة شريحة يستلزم تحديث `docs/IMPLEMENTATION_STATUS.md` و`docs/PROGRESS_REPORT.md` في نفس الـPR وإلا فشلت البوابة | `tests/ci/check-progress-report.mjs` |
 
 ---
 
@@ -167,60 +151,97 @@
 
 | الشرط | الحالة |
 |---|---|
-| الوثائق لا تنسب إلى المستودع ملف حاويات غير موجود | ✅ — كانت `[pending]`؛ صارت مُسلَّمة في §10، والوثائق حُدِّثت في نفس الـ PR (ومن ثم يراقبها `tests/ci/check-delivery-docs.mjs`) |
-| خطوات التشغيل لا تعتمد على Docker | ✅ — §3 من `docs/RUNBOOK.md` يعمل بدونه، وبيئة هذا التسليم **لا يتوفر فيها Docker**؛ لذلك نُفِّذ الإقلاع في CI لا محليًا (§7 و§10) |
-| القيود الأمنية للحاويات مُعلنة ومُطبَّقة | ✅ — المنافذ منشورة على `127.0.0.1` فقط، بلا حاوية جسر، وبلا root في الصورتين، وبلا سرّ في ملفات الحاويات؛ كلها مفروضة بـ`tests/acceptance/test_container_config.py` |
-| خطة النشر لا تخلط بين «حاويات محلية» و«نشر إنتاجي» | ✅ — §4.2 البند 9 ✅ محليًا مع ⛔ للتعريض الخارجي، وبوابة §5 في `docs/DEPLOYMENT.md` ما زالت هي الفاصل |
-| فحص آلي يمنع الادّعاء في الاتجاهين | ✅ — مجموعة «Container-configuration consistency» في `tests/ci/check-delivery-docs.mjs`، و36 فحصًا تعاقديًا في `tests/acceptance/test_container_config.py` (منها فحص يُحمِّر البناء إن اختفى `docker-compose.yml` أو ادّعت الوثائق ما لا يوفّره التكوين) |
-| لا تناقض مع `docs/SPEC.md` | ✅ — بعد التسليم أصبح `docker compose up` وسيلة متاحة ومُوثَّقة، بينما **الطور 5 (sandbox العزل بحدود CPU/ذاكرة/شبكة) غير مُنفَّذ** ويبقى **blocked** حيث لا Docker على المُضيف ولا يُزيَّف (`docs/SPEC.md §6 Phase 5 DoD`)؛ لا يدّعي أي نص هنا تحقيق DoD الطور 5 |
+| الوثائق لا تنسب إلى المستودع ملف حاويات غير موجود | ✅ — `docker-compose.yml` و`infrastructure/docker/*` موجودة وملتزمة، والوثائق تشير إليها بالمسارات الحقيقية، و`tests/ci/check-delivery-docs.mjs` يفحص كل مسار مذكور |
+| خطوات التشغيل لا تعتمد على Docker | ✅ — §4.2 البنود 0–8 تعمل بلا Docker، والمهمة `containers` منفصلة |
+| القيود الأمنية للحاويات مُعلنة ومُطبَّقة | ✅ — منافذ على `127.0.0.1`، بلا حاوية جسر، بلا root، بلا سرّ في الملفات؛ كلها مفروضة بـ`tests/acceptance/test_container_config.py` |
+| خطة النشر لا تخلط بين «حاويات محلية» و«نشر إنتاجي» | ✅ — §4.2 البند 9 محلي فقط، والبند 11 إنتاجي وغير منفَّذ؛ الفاصل هو §6 من `docs/DEPLOYMENT.md` |
+| فحص آلي يمنع الادّعاء في الاتجاهين | ✅ — «Container-configuration consistency» في `tests/ci/check-delivery-docs.mjs` + `tests/acceptance/test_container_config.py` |
+| لا تناقض مع `docs/SPEC.md` | ✅ — الطور 5 (sandbox بعزل حدود CPU/ذاكرة/شبكة) يبقى **Blocked** ولا يُزيَّف؛ الكومة الحاوية محلية ليست عزلًا |
 
 ---
 
 ## 7. الفحص النهائي (Final verification — what was actually run)
 
+**البيئة:** Linux x86_64 · Python 3.11.2 (`.venv`) · Node v22.22.3 · npm 10.9.8 · **لا Docker ولا متصفح Playwright** في الساندبوكس (تنزيل Chromium يفشل).
+
+### 7.1 الأوامر ونتائجها الحقيقية
+
 ```bash
-node tests/ci/check-delivery-docs.mjs     # فحص تعاقد الوثيقتين + التكوين
-bash scripts/check.sh                     # ruff + mypy + pytest
-npx tsc --noEmit                          # أنواع TS
-npm test                                  # vitest
-node tests/ci/check-ci-workflow.mjs       # صحة ملف CI نفسه
+bash scripts/check.sh                                             # ruff + format + mypy + pytest
+npx tsc --noEmit                                                  # أنواع TS
+npx vitest run                                                    # اختبارات الواجهة
+npm run build                                                     # أثر الإنتاج
+npm run test:userscript                                           # حزمة المستخدم النصي
+node tests/ci/check-delivery-docs.mjs
+node tests/ci/check-required-docs.mjs
+node tests/ci/check-progress-report.mjs
+node tests/ci/check-ci-workflow.mjs
+node tests/ci/check-a11y-snapshots.mjs
+node tests/ci/check-i18n-gate.mjs
 ```
 
-| الفحص | النتيجة |
+| الفحص | النتيجة الفعلية |
 |---|---|
-| `bash scripts/check.sh` | ✅ `CHECK PASSED` — ruff «All checks passed!»، `3 files already formatted`، mypy «Success: no issues found in 2 source files»، **46 passed** |
+| `bash scripts/check.sh` | ✅ **`CHECK PASSED`** — ruff `All checks passed!`، `127 files already formatted`، mypy `no issues found in 76 source files`، pytest **789 passed, 11 skipped, 4 xfailed** في 77.82s |
 | `npx tsc --noEmit` | ✅ exit 0 بلا مخرجات |
-| `npm test` | ✅ **21 passed** (5 ملفات اختبار) |
-| `node tests/ci/check-ci-workflow.mjs` | ✅ **31 passed, 0 failed** |
-| `node tests/ci/check-delivery-docs.mjs` | ✅ **60 passed, 0 failed** — البنية، أوامر npm، وجود المسارات، المنافذ/الصحة/المتغيّرات، وتكوين الحاويات |
-| `python3 -m venv .venv` + `pip install -e ".[test]"` | ✅ (بعد تجاوز PEP 668 كما يوثّق §3.1 من الكتاب) |
-| تشغيل `parse_manifest` على مثالي سجل المهام | ✅ 18 مهمة (16 ready / 1 in_progress / 1 done) و16 مهمة `ready` |
-| `npm run build` | ✅ `✓ 37 modules transformed`؛ المخرجات في `frontend/dist` (index.html + JS 173.51 kB + CSS 1.30 kB) |
-| `npx vite preview` | ✅ `200` على `:4173`، يخدم الأثر مع `lang="ar" dir="rtl"` |
-| `npm run dev` ثم `curl :3000/` و`curl :3000/api/agents` | ✅ `200` على الجذر؛ ⚠️ `500` + `ECONNREFUSED 127.0.0.1:8000` على مسار الوكيل لأن الخلفية غير مسلَّمة `[pending]` — مطابق تمامًا لسطر الأعطال في §9 من الكتاب |
-| `npx playwright test` | ⛔ **لم يُنفَّذ** — لا خلفية `[pending]` ولا متصفحات في البيئة؛ مذكور كفجوة لا كإنجاز |
-| أي أمر `docker compose` محليًا | ⛔ **لا يُنفَّذ** — لا Docker في بيئة التسليم؛ نُفِّذ في CI (انظر §10) |
-| إعادة تشغيل الفحصين داخل نسخة مُستنسخة حديثًا | ✅ 60 + 31 فحصًا نجحت هناك أيضًا — أي أن البوابة لا تعتمد على `node_modules`/`.venv`/مخرجات بناء محلية، بل على ملفات المتتبَّعة وحدها |
-| CI على رأس الـ PR | ✅ **4/4 pass على `4d05a65`** (`validate` · `typecheck` · `check` · `e2e`). للتاريخ: أول تشغيل على `0bb82ef` كان **أحمر** في `validate` لعيب في فحص المسارات نفسه (لا في الوثائق)، وصُلح في `4d05a65` — التفاصيل في §10 من الكتاب وفي الـ commit الثاني |
+| `npx vitest run` | ✅ **141 passed / 14 ملفًا** |
+| `npm run build` | ✅ JS 220.95 kB (gzip 69.80) · CSS 5.14 kB |
+| `npm run test:userscript` | ✅ **155 passed / 9 ملفات** |
+| `node tests/ci/check-delivery-docs.mjs` | ✅ **54 passed, 0 failed** |
+| `node tests/ci/check-required-docs.mjs` | ✅ **53 passed, 0 failed** |
+| `node tests/ci/check-progress-report.mjs` | ✅ **113 passed, 0 failed** |
+| `node tests/ci/check-ci-workflow.mjs` | ✅ **50 passed, 0 failed** |
+| `node tests/ci/check-a11y-snapshots.mjs` | ✅ **29 passed, 0 failed** |
+| `node tests/ci/check-i18n-gate.mjs` | ✅ **37 passed, 0 failed** |
+| `npx playwright test --list` | ✅ **88 tests in 8 files** (44 × `chromium`/`mobile-chrome`) |
+| `npx playwright test` | ⛔ **لم يُنفَّذ محليًا** — تنزيل Chromium يفشل في الساندبوكس؛ الدليل من CI فقط |
+| `docker compose config` | ⛔ **لم يُنفَّذ محليًا** — لا Docker؛ الدليل من مهمة `containers` |
+| `python scripts/export_openapi.py` | ✅ `wrote …/backend/openapi.json (49 paths)` — أصلح دريفت العقد (§7.2) |
 
-**جولة المراجعة 1 (2026-11-28):** نصّ المراجعة على قبول المحتوى وخُضرة CI الأربع، وعلى أن العائق الوحيد هو بقاء الطلب مسودة. نُفِّذ المطلوب بلا أي تعديل كودي (`gh pr ready`)، ثم سُجِّلت الواقعة هنا وفي §9 من `docs/RUNBOOK.md` كسطر تعامل مع أعطال، لأن حاجز المسودة يتكرر عند كل عامل يفتح PR مُسوَّدة.
+### 7.2 حالتان حمراوان في CI على رأس القياس
 
-**تسجيل انقطاع للشفافية:** فحص التمهيد المطلوب من AATM توقّع رأس `main` = `e90f2efa618e575698ccb1195f7049da2a60a976`، بينما الرأس الفعلي بعد `git fetch origin main` و`git pull --ff-only` هو `fd2ad42bf4854d6557895413f3e97fee81d123bb`، والـ SHA المتوقَّع **غير موجود** في المستودع إطلاقًا (`git cat-file -t` → unknown object). أُنجِز العمل على الأساس الفعلي `fd2ad42` بتوجيه صريح من صاحب الجلسة، وهذا السطر هو الإشعار المطلوب.
+`gh run view 46590711183 --json jobs` على push إلى `main` عند `bc299a4`: **5 خضراء** (`TypeScript checks`، `Validate CI workflow`، `Containers`، `Accessibility + RTL/LTR screenshots`، `QA checks`) و**2 حمراوان**.
+
+**(أ) `Check script (quality gate)` — أُصلحت في هذا الفرع.** السبب أُعيد إنتاجه محليًا: `FAILED tests/test_openapi.py::test_exported_openapi_matches_live_app` — `backend/openapi.json` الملتزم كان أقدم من الكود (ينقصه `description` على مسارين، و`operationId` قديم `send_message_…` بدل `send_chat_message_…`، و`tags: [runs, conversations]` بدل `[conversations, chat]`). أُعيد التوليد بـ`scripts/export_openapi.py` ونُسخ إلى `docs/openapi.json`، فصار الاختبار يمرّ و`CHECK PASSED` تتحقق.
+
+**(ب) `E2E (local frontend + backend)` — ما زالت حمراء. لم تُصلح.** من `annotations` الـjob: الفشل الوحيد هو الرحلة 11 في المشروعين:
+
+```
+tests/e2e/spec_connections_journey.spec.ts:106
+1) [chromium] … 2) [mobile-chrome] › Journey 11 — Connection Manager
+Error: exactly one new device must be paired
+```
+
+⇒ **86 من 88** خضراء. PR #74 (`AATM-dabc8565`) مفتوح ويعالج هذا العيب؛ لم يُدمج عند كتابة هذه الوثيقة. **هذه الوثيقة لا تُصلح العيب** ولا تدّعي خضرة `e2e`.
+
+### 7.3 ما لم يُنفَّذ ومكتوب صراحةً
+
+- **Playwright في متصفح:** ⛔ لم يُنفَّذ في هذه الجلسة — لا متصفح. الدليل من CI فقط.
+- **الحاويات:** ⛔ لم تُشغَّل محليًا — لا Docker.
+- **تكافؤ PostgreSQL محليًا:** ⛔ **9 تخطيات** مسجَّلة بأسبابها (8× `NEXUS_TEST_POSTGRES_URL is not set`، 1× `the asyncpg driver is missing`).
+- **`1` تخطٍّ سلوكي:** `tests/test_spec_conformance.py:1040` — فحص الصلاحية الحيّ يتخطّى لأن متغيّر عنوان الخلفية الحيّة غير مضبوط ولا خلفية تعمل في الساندبوكس (سبب التخطي مسجَّل بنصه في `docs/PROGRESS_REPORT.md §8.1`).
+- **4 `xfailed`:** حالات معروفة مسبقًا ومُعلنة كـ`xfail` صريح؛ لا تُحتسب نجاحًا ولا إخفاقًا.
+
+### 7.4 ثلاث وقائع إدارية تُسجَّل للشفافية
+
+1. **انقطاع فحص التمهيد (للمرة الثالثة):** فحص AATM المُلزَم توقّع رأس `main` = **`e90f2efa…`**، والرأس الفعلي بعد `git fetch origin main` و`git checkout -B main origin/main` و`git pull --ff-only origin main` هو **`bc299a42…`**، والـSHA المتوقَّع **غير موجود** (`git cat-file -t` → `could not get object info`). سُجِّل الانقطاع ولم يُصنَع الأساس. على AATM تصحيح القيمة أو دفع الـcommit المطلوب.
+2. **سجل المهام متأخر بشدة:** `docs/ORCHESTRATION.md` §5.1 يحمل 18 سجلًا منها 1 `done`، بينما GitHub يظهر **45 طلبًا مدمجًا** ⇒ التغطية 3 من 45 ≈ 7%. هذا الملف مملوك لعقد سجل المهام ولا يُعدَّل من مهمة توثيق التسليم؛ مسجَّل كبند عمل في `docs/PROGRESS_REPORT.md §10`.
+3. **تكرار الطلب:** PR #72 المفتوح يحمل وصف هذه المهمة نفسها ويعدّل نفس الملفات. يجب اختيار نسخة واحدة عند الدمج، لا دمج الاثنتين (ستتعارضان نصًّا).
 
 ---
 
 ## 8. المخاطر والقيود (Risks & limitations)
 
-| # | المخاطرة | الأثر | التخفيف المطبَّق/الموصى به |
+| # | المخاطرة | الأثر | التخفيف |
 |---|---|---|---|
-| 1 | الوثائق تصف نظامًا نصف مبنيّ | قراءة خاطئة لجاهزية المنتج | `[pending]` على كل مسار/أمر غير مُسلَّم + فحص آلي (§6) |
-| 2 | CI لا يعمل على تغيير الوثائق وحدها قبل هذه الإضافة | بوابة مفقودة | `docs/**` أُضيف إلى `paths` + خطوة فحص في `validate` |
-| 3 | تعارض محتمل على `scripts/check.sh` مع PR #6 (بوابة `apps/backend` الشاملة) | تعارض دمج | التوجيه المُثبَّت في رأس الملف: تُبقَى نسخة PR #6 ويُحتفَظ بـ`pytest tests/orchestrator` |
-| 4 | انحراف CI لاحقًا عن الوثائق (منفذ/وكيل/متغيّرات) | كتاب تشغيل كاذب | `tests/ci/check-delivery-docs.mjs` يقارن بالملفات المصدرية نفسها |
-| 5 | رحلات E2E خضراء ظاهريًا عبر تخطٍّ | اعتماد زائف على الغطاء | موثَّق في §2 البند 12 و§4.2 البند 8؛ يُعاد الفحص عند تسليم الخلفية |
-| 6 | لا إشراف خدمة ولا kill switch | عطل يدوي في التشغيل غير المراقَب | §5 هنا و§11 من الكتاب يصرّحان به؛ لا يُعلَن وضع «unattended» |
-| 7 | اختلاف SHA التمهيد (§7) | أساس مُراجَع غير متوقَّع | موثَّق؛ على AATM تحديث القيمة أو دفع الـ commit المطلوب |
-| 8 | `docs/IMPLEMENTATION_STATUS.md` مطلوب في المواصفة وغير مسلَّم `[pending]` | ازدواج مصدر الحقيقة للحالة | §2 هنا هو المرجع الحالي إلى أن يُسلَّم (`docs/SPEC.md §11`) |
+| 1 | `e2e` أحمر على رأس القياس | لا ثقة كاملة في الرحلات | مسجَّل صراحةً في §1 و§7.2؛ PR #74 مفتوح؛ لا يُرقّى صف الرحلات إلى `Complete` |
+| 2 | لا نشر إنتاجي (TLS/registry/backup) | لا يصلح لشبكة عامة | §3.1 + `docs/DEPLOYMENT.md §6` بوابة قبل النشر |
+| 3 | سجل المهام متأخر (3/45) | نسب «المهام المنجزة» مضلِّلة | `docs/PROGRESS_REPORT.md §3.2` يوثّق الفجوة ولا يستخدم الأرقام مقياس إنجاز |
+| 4 | تكرار PR #72 على نفس الملفات | تعارض دمج عند التقييس | §7.4 بند 3؛ اختيار نسخة واحدة |
+| 5 | بوابة التقرير كانت مجمَّدة على لقطة | كل قياس صادق يُفشل CI | أُزيلت التسعات المثبَّتة (8/15 PR، `ci_jobs_green=4`، SHA و28% ثابتة) واستُبدلت بفحوص قابلة للتحقق offline — وجُرِّبت على أربع حالات انحراف فأنتجت إخفاقات صحيحة (§9) |
+| 6 | بيئة الجلسة بلا Docker/متصفح | لا دليل محلي للـE2E/الحاويات | مُعلَّق ⛔ ولم يُحوَّل إلى ادعاء |
+| 7 | cookie الجلسة بلا `Secure` | جلسة غير آمنة خلف HTTPS | `docs/DEPLOYMENT.md §4` يشترطه قبل الإنتاج |
+| 8 | اختلاف SHA التمهيد (§7.4 بند 1) | أساس مراجَع غير متوقَّع | موثَّق؛ على AATM التصحيح |
 
 ---
 
@@ -228,47 +249,30 @@ node tests/ci/check-ci-workflow.mjs       # صحة ملف CI نفسه
 
 | معيار القبول | الحالة | الدليل |
 |---|---|---|
-| كتاب تشغيل في `docs/RUNBOOK.md` يغطي خطوات التشغيل والتعامل مع الأعطال للنظام المتكامل | ✅ | 12 قسمًا: §2 الاشتراطات، §3–§5 التشغيل، §9 الأعطال (23 بندًا + مصفوفة إعادة تشغيل)، §10 سجل التحقّق |
-| وثيقة تسليم في `docs/DELIVERY.md` تسرد القطع المنجزة وخطة النشر | ✅ | §2 (17 بندًا مُدعَّمًا بدليل قابل للتكرار) و§4 (10 خطوات + §4.3 للحاويات + §4.4 للتتابع) |
-| توافق الوثائق مع تكوين الحاويات وخط النشر، وبلا تناقض مع `docs/SPEC.md` | ✅ | §6 أعلاه + `tests/ci/check-delivery-docs.mjs` |
-| الفحص النهائي للنشر مقابل الوثائق مرّ بنجاح | ✅ | §7: كل البوابات خضراء؛ وما لا يمكن تشغيله مُعلَّم ⛔ بلا تدوير |
-| الاختبارات القائمة تمرّ والسلوك الجديد مُغطّى | ✅ | 46 + 21 + 27 + فحوص الوثائق، جميعها أُعيد تشغيلها **بعد** التعديل |
-| عنوان الـ PR يبدأ بالمُعرِّف ويستهدف `main` | ✅ | `[AATM-24930b64-b032-4d0c-aefe-0bc279492d99] …` |
-| عدم دمج الـ PR يدويًا | ✅ | لم يدمّج العامل الطلب؛ الدمج للمدير عند اخضرار CI (`AGENTS.md` §3) |
-| تجاوز عائق المراجعة (الجولة 1): كان الطلب مسودة فتعذّر الدمج بـ`Pull Request is still a draft` | ✅ | حُوِّل إلى جاهز للمراجعة بـ`gh pr ready` على نفس الفرع والرأس `4d05a65` دون أي تعديل كودي لهذا الغرض، وعُطِّم المدير بتعليق على الطلب؛ وسُلِّجت الحالة كسطر عطل في §9 من `docs/RUNBOOK.md` ليُعرف إجراءُه في التسليمات القادمة |
+| `docs/DELIVERY.md` محدَّثة بالكامل لتعكس الوضع الحالي ونتائج الفحوص الفعلية | ✅ | §2 (21 قطعة بدليل) و§7 (14 أمرًا بنتائجه الحقيقية) |
+| `docs/IMPLEMENTATION_STATUS.md` و`docs/PROGRESS_REPORT.md` محدَّثتان بأرقام CI والحالة دون تناقض | ✅ | كلاهما يشير إلى `bc299a42…`؛ أرقام `PROGRESS_REPORT` §11 مُعاد حسابها آليًا من جداول `IMPLEMENTATION_STATUS` بالبوابة (**113 فحصًا**) |
+| لا تفاصيل قديمة أو مضلِّلة باقية | ✅ | أُعيد بناء `DELIVERY.md` كاملًا (كان يدّعي غياب `backend/` و15 وثيقة `\`pending\``)؛ صُحّح §3 و§4.2 و§5.1 و§6 من `PROGRESS_REPORT.md`، و§3 من `IMPLEMENTATION_STATUS.md` |
+| التغيير مسجَّل في `docs/DEVELOPMENT_LOG.md` | ✅ | جلسة `2026-12-01 — AATM-069b35f2` بأقسام: البيئة/العمل/الاختبارات/المشكلات/الخطوة التالية |
+| تمرّ بوابات الوثائق الثلاث | ✅ | **54 / 53 / 113** فحصًا، صفر إخفاق |
+| تمرّ بوابة `scripts/check.sh` | ✅ | `CHECK PASSED` — 789 passed / 11 skipped / 4 xfailed |
+| الاختبارات القائمة تمرّ والسلوك الجديد مُغطّى | ✅ | البوابة نفسها تعمل كاختبار للسلوك الجديد: أُثبت فشلها على 4 حالات انحراف (صف حالة مقلوب، نسبة مفبركة، SHA مفبرك، عدد وظائف CI خاطئ) ثم عودتها خضراء — §9.1 |
+| عنوان الـPR يبدأ بالمُعرِّف ويستهدف `main` | ✅ | `[AATM-069b35f2-4086-49aa-89ed-aa86cacfa76e] …` → `main` |
+| عدم دمج الـPR يدويًا | ✅ | لم يدمّج العامل الطلب؛ الدمج للمدير عند اخضرار CI |
 
+### 9.1 إثبات أن البوابة تفشل فعلًا (لا مجرد أنها تمرّ)
+
+بوابة لا تفشل على الانحراف لا تحمي شيئًا. نُفِّذت أربع حقنات انحراف مؤقتة ثم أُعيدت الحالة:
+
+| الحقنة | النتيجة |
+|---|---|
+| قلب صف `Complete` → `Partial` في جدول الحالة | ❌ **6 إخفاقات** (النقاط والنسب والمتبقي كلها انحرفت) |
+| تزوير `slices_weighted_pct=95` | ❌ إخفاقان (البوابة تعيد الحساب من الجدول فلا تقبل رقمًا بلا سند) |
+| تزوير `measurement_head` بـSHA أصفار | ❌ إخفاق واحد (SHA يجب أن يظهر في النص خارج كتلة `facts`) |
+| ادّعاء `ci_jobs_green=4` بينما `ci.yml` يعلن 7 | ❌ إخفاق واحد (يُقارَن بعدد وظائف الـworkflow الفعلي) |
+| بعد استرجاع الحالة | ✅ **113 passed, 0 failed** |
 
 ---
 
-## 10. تحديث 2026-11-29 — تسليم تكوين الحاويات (`AATM-cd55e4a7-3b58-46b4-924c-47f5289481ca`)
+## 10. الخلاصة
 
-**النطاق:** عناصر التشغيل الفعلية للحاويات التي كانت تُعطِّل إيقاع `docs/SPEC.md §6` (الطور 5 والطور 7 packaging):
-صورتان + compose + فحص صحة لكل خدمة + قالب بيئة + دليل تشغيل، **بلا أي تغيير في كود التطبيق** عدا نقاط ربط لازمة
-(الأسطر «مُغيَّر» أدناه).
-
-| # | القطعة | الحالة | الدليل القابل للتكرار |
-|---|---|---|---|
-| 1 | `docker-compose.yml` (خدمات `db` + `backend` + `frontend`، `depends_on: service_healthy`، أحجام مُسمَّاة، `no-new-privileges:true`) | Complete | `docker compose config --quiet` في مهمة `containers` + 36 فحصًا تعاقديًا في `tests/acceptance/test_container_config.py` |
-| 2 | `infrastructure/docker/backend.Dockerfile` (`python:3.12-slim`، `pip install ".[postgres]"`، مستخدم `nexus`، `HEALTHCHECK` على `/api/health`) | Complete | بناء الصورة في CI + `curl -fsS http://127.0.0.1:8000/api/health` |
-| 3 | `infrastructure/docker/frontend.Dockerfile` (مرحلتي `build`/`runtime` على `node:20-alpine`: `npm ci` → `npm run build` → تقديم `frontend/dist` بـ`vite preview`) | Complete | بناء الصورة في CI + `curl http://127.0.0.1:3000/` = 200 + `curl http://127.0.0.1:3000/api/health` = 200 عبر الوكيل |
-| 4 | `infrastructure/docker/backend-entrypoint.sh` (`alembic upgrade head` ثم `exec uvicorn`، مع `NEXUS_RUN_MIGRATIONS=0`) | Complete | سجل `Running upgrade` من الحاوية في CI + عدّ جداول `public` عبر `psql` + `database: ok` في `/api/health` |
-| 5 | `.dockerignore` (يُُبقي `.git`/`.env*`/`*.db*`/`node_modules`/المخرجات خارج سياق البناء) | Complete | فحوص `test_build_context_keeps_the_source_and_drops_state_and_secrets` |
-| 6 | `.env.example` + استثناء `.env` في `.gitignore` | Complete | فحوص `test_required_variables_are_documented_in_the_template` و`test_local_env_files_are_ignored_by_git_and_by_docker` |
-| 7 | مُغيَّر في `pyproject.toml`: مجموعة `[project.optional-dependencies] postgres = ["asyncpg>=0.29.0"]` | Complete | مشروطة بالحاجة: سائق PostgreSQL للمسار الحاوي، وبقيت SQLite في الاعتماديات الأساسية لبوابة الجودة بلا خادم |
-| 8 | مُغيَّر في `vite.config.ts` و`package.json`: كتلة `preview` (نفس منفذ/وكيل `server`) + سكربت `preview` | Complete | `frontend/src/__tests__/vite-preview-proxy.test.ts` (5 فحوص) — بلا كتلة `preview` تفقد الروابط النسبية `/api` و`/ws` عملها خارج خادم التطوير |
-| 9 | مُغيَّر في `.github/workflows/ci.yml`: مهمة `containers` + إضافة ملفات الحاويات إلى مُرشِّحَي `paths` | Complete | `node tests/ci/check-ci-workflow.mjs` يبقى أخضر (34 فحصًا) + `test_ci_boots_the_stack_and_waits_for_health` |
-| 10 | دليل التشغيل: `docs/DEPLOYMENT.md` §2.5 (وفي §1/§3/§4/§5/§6) و`docs/RUNBOOK.md` §1/§2/§6/§10/§11 | Complete | `node tests/ci/check-required-docs.mjs` + `node tests/ci/check-delivery-docs.mjs` + `tests/test_deployment_config.py` |
-
-**دليل الإقلاع (CI، لا محليًا):** بيئة التسليم لا Docker فيها. مهمة `containers` كانت **حمراء في تشغيلَين** ثم **خضراء**: الأول كشف أن الإقلاع يفشل بعد بناء ناجح للصورتين، والثاني كشف العطل بالحرف — `EACCES: permission denied, open '/src/vite.config.ts.timestamp-….mjs'` لأن `WORKDIR /src` بقي مملوكًا لـroot بينما `vite preview` يكتب config المحوَّل بجانب `vite.config.ts`. صُلح بامتلاك المجلد لـ`node` وأُضيف فحص عقدي يمنعه من العود. الخضراء تُثبت: `docker compose config`، بناء الصورتين، `healthy` لخدمات `db`/`backend`/`frontend`، `GET /api/health` = `status: ok` و`database: ok` مباشرة ومن خلال وكيل الواجهة، `SHOW server_version` = 16.16 مع 23 جدولًا في `public` وسطر `Running upgrade` في سجل الخلفية، وتخطي الترحيل بـ`NEXUS_RUN_MIGRATIONS=0`. هذا هو الفحص الذي يحوّل ادّعاء «الصورة تبدأ وتستجيب لفحص الصحة» إلى دليل.
-
-**ما لم يُسلَّم ولا يُدَّعى:** لا TLS أمام الكومة، لا سجل صور/توقيع، لا نسخة احتياطية مُجرَّبة، لا مراقبة/سجلات
-مجمَّعة، لا `alembic downgrade -1` على PostgreSQL (لا يوجد سوى ترحيل واحد، والـ gate يتطلب مرحلَين)، ولا حاوية
-للجسر المحلي، ولا بيئة عزل الطور 5. المنافذ منشورة على `127.0.0.1` حصرًا؛ لا تُشغَّل هذه الكومة على شبكة عامّة
-قبل إكمال بوابة §5 من `docs/DEPLOYMENT.md`.
-
-**تسجيل انقطاع للشفافية (فحص التمهيد):** توقَّع AATM رأس `main` = `e90f2efa618e575698ccb1195f7049da2a60a976`،
-والرأس الفعلي بعد `git fetch origin main` و`git checkout -B main origin/main` و`git pull --ff-only` هو
-`558e0c9b8936dcf449dbf2f1ff5fa52fb8a04ba7`، والـ SHA المتوقَّع **غير موجود** في المستودع إطلاقًا
-(`git cat-file -t` → unknown object، وGitHub API يعيد 422). أُنجز العمل على الأساس الفعلي `558e0c9`
-بتوجيه صريح من صاحب الجلسة بعد التبليغ. هذه هي المرة الثانية التي يتكرر فيها نفس الرقم المتوقَّع في مهام مختلفة
-(سجَّلها §7 من هذه الوثيقة على الأساس `fd2ad42`)؛ على AATM تحديث القيمة أو دفع الـ commit المطلوب.
+التسليم هو **تحديث وثائقي كامل ومُتحقَّق آليًا** فوق نواة قائمة فعلًا: 21 قطعة مُسلَّمة بدليل قابل للتكرار، وثلاث بوابات وثائق خضراء، وبوابة جودة كاملة خضراء، و`1,421` فحصًا آليًا نُفِّذت في هذه الجلسة. وأهم ما فيه أنه **لا يُخفي الأحمر**: وظيفتان في CI كانتا حمراوين، إحداهما أُصلحت باقتلاع سببها الفعلي (عقد OpenAPI متقادم)، والأخرى (`e2e`، الرحلة 11) موثَّقة كعيب قائم مع طلب مفتوح يعالجه. النسبة المعتمدة 76% للشرائح و38% للمراحل — والفارق بينهما هو المسافة الحقيقية إلى منتج مكتمل.

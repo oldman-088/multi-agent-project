@@ -158,15 +158,52 @@ section('Report structure (Arabic, evidence-only)', () => {
     check(`report contains the section: ${label}`, pattern.test(report));
   }
 
-  check('headline completion percentage is stated as 72%', /72%/.test(report));
-  check('remaining-work percentage is stated next to it', /المتبقي[\s\S]{0,90}28%/.test(report));
+  // The headline, the remainder and the measurement head must equal what the report
+  // DECLARES (its `facts` block), which is itself recomputed from the status tables
+  // further down. Pinning literals here (previously 72%, 28% and one 2026-11-29 SHA)
+  // froze the gate to a single snapshot: every honest re-measurement became a failure,
+  // so the only way to keep CI green was to edit the gate — exactly the wrong pressure
+  // for an evidence-only report (AGENTS.md §2).
+  const headlinePct = facts.get('slices_weighted_pct');
+  const remainderPct = facts.get('remaining_pct');
+  check(
+    `headline completion percentage is stated as ${headlinePct}%`,
+    headlinePct !== undefined && report.includes(`${headlinePct}%`),
+    `facts slices_weighted_pct=${headlinePct}`,
+  );
+  check(
+    `remaining-work percentage (${remainderPct}%) is stated next to it`,
+    remainderPct !== undefined &&
+      new RegExp(`المتبقي[\\s\\S]{0,150}${remainderPct}%`).test(report),
+    `facts remaining_pct=${remainderPct}`,
+  );
   check('report separates blocked from pending reasons for remaining work', /`blocked`/.test(report) && /`pending`/.test(report));
-  check('report names the measurement commit', /5f5dd6097e94ec2bdc6b7dde55fa7443c33e479c/.test(report));
+
+  // A declared measurement head must be a full SHA AND appear in the prose outside the
+  // facts block — otherwise a fabricated SHA would satisfy a plain `includes`.
+  const head = facts.get('measurement_head') ?? '';
+  check('facts measurement_head is a full commit SHA', /^[0-9a-f]{40}$/.test(head), `measurement_head=${head || '(missing)'}`);
+  check(
+    'report names the measurement commit it declares, outside the facts block',
+    head.length === 40 && report.replace(/```facts\n[\s\S]*?\n```/, '').includes(head),
+  );
+
   check(
     'report does not claim total completion or a ready-to-ship state',
     !/(اكتمل(?:ت)? بالكامل|اكتمال المشروع|100\s*%\s*(?:من\s*)?(?:المشروع|الإجمالي|النظام)|جاهز(?:ة)? للنشر)/.test(report)
   );
-  check('report records the single skip reason instead of hiding it', /NEXUS_BASE_URL is not set/.test(report));
+
+  // Skips are only honest when the reason is on the record. Require the declared skip
+  // count to be quoted AND both recorded skip causes named by variable, so no run can
+  // present a skipped check as a pass.
+  check(
+    'report records the declared skip count instead of hiding it',
+    /تخطّي|تخطٍ|تخطي/.test(report) && report.includes(String(facts.get('tests_python_skipped'))),
+    `facts tests_python_skipped=${facts.get('tests_python_skipped')}`,
+  );
+  for (const variable of ['NEXUS_TEST_POSTGRES_URL', 'NEXUS_BASE_URL']) {
+    check(`report names the recorded skip cause ${variable}`, report.includes(variable));
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -334,25 +371,32 @@ section('Pull-request accounting', () => {
   const queueSection = report.slice(report.indexOf('### 3.3'), report.indexOf('## 4.'));
   const mergedRows = [...mergedSection.matchAll(/^\|\s*#(\d+)\s*\|/gm)].map((m) => Number(m[1]));
   const openRows = [...queueSection.matchAll(/^\|\s*#(\d+)\s*\|/gm)].map((m) => Number(m[1]));
-  const mergedKnown = [10, 12, 18, 19, 20, 21, 22, 23];
-  const openKnown = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16, 17];
+  // GitHub is the source of truth and this gate must run offline with Node built-ins
+  // only (AGENTS.md E49) — no `gh`, no network. The previous version hardcoded the
+  // 2026-11-29 snapshot (exactly 8 merged numbers, exactly 15 open numbers), so the
+  // report could only ever be correct once and every later merge turned CI red.
+  // What IS verifiable offline is kept and tightened instead: the tables must be
+  // disjoint, unique, internally consistent with the `facts` block, and every merged
+  // row must cite a merge commit and a UTC timestamp.
   const total = mergedRows.length + openRows.length;
 
-  check('merged PR table lists 8 rows', mergedRows.length === 8, `rows=${mergedRows.length}`);
-  check(
-    'merged PR numbers are exactly the merged set on main',
-    JSON.stringify([...mergedRows].sort((a, b) => a - b)) === JSON.stringify(mergedKnown),
-    mergedRows.join(',')
-  );
-  check('open PR table lists 15 rows', openRows.length === 15, `rows=${openRows.length}`);
-  check(
-    'open PR numbers are #1–#9, #11 and #13–#17',
-    JSON.stringify([...openRows].sort((a, b) => a - b)) === JSON.stringify(openKnown),
-    openRows.join(',')
-  );
+  check(`merged PR table lists ${mergedRows.length} row(s) (>= 8)`, mergedRows.length >= 8);
+  check('merged PR numbers are unique', new Set(mergedRows).size === mergedRows.length, mergedRows.join(','));
+  check(`open PR table lists ${openRows.length} row(s) (>= 1)`, openRows.length >= 1);
+  check('open PR numbers are unique', new Set(openRows).size === openRows.length, openRows.join(','));
   check('no pull request appears in both tables', mergedRows.every((n) => !openRows.includes(n)));
+  check(
+    'the open queue is not larger than the merged set (a report claiming more open than merged work is implausible)',
+    openRows.length <= mergedRows.length,
+    `open=${openRows.length} merged=${mergedRows.length}`,
+  );
   check('every merged PR row records its merge commit sha', [...mergedSection.matchAll(/^\|\s*#\d+\s*\|[^\n]*/gm)].every((m) => /\|\s*`?[0-9a-f]{7}`?\s*\|/.test(m[0])));
   check('every merged PR row records a UTC merge timestamp', [...mergedSection.matchAll(/^\|\s*#\d+\s*\|[^\n]*/gm)].every((m) => /2026-\d\d-\d\d \d\d:\d\d/.test(m[0])));
+  check(
+    'merged PR rows are listed in ascending numeric order',
+    mergedRows.every((value, index) => index === 0 || mergedRows[index - 1] < value),
+    mergedRows.join(','),
+  );
 
   factEquals('prs_total', total);
   factEquals('prs_merged', mergedRows.length);
@@ -413,7 +457,23 @@ section('Path traceability and secret hygiene', () => {
   }
   check('report does not embed a .env dump or a live database DSN', !/\.env\b\s*[:=]/.test(report) && !/sqlite\+aiosqlite:\/\//.test(report));
   factPresent('ci_jobs_green');
-  check('facts ci_jobs_green is 4 (the four CI jobs at the measurement head)', Number(facts.get('ci_jobs_green')) === 4);
+  // `ci_jobs_green` used to be pinned to the literal 4 from the 2026-11-29 snapshot,
+  // which silently went stale when `run_qa_checks`, `a11y` and `containers` were added.
+  // The honest offline check is that the declared number equals the job count the
+  // committed workflow actually declares — no network, no `gh` (AGENTS.md E49).
+  // Only the `jobs:` block declares jobs; the `on:` block has two-space trigger keys
+  // (`push`, `pull_request`, `workflow_dispatch`, …) that must never be counted.
+  const workflowText = read('.github/workflows/ci.yml');
+  const jobsBlock = workflowText.slice(workflowText.indexOf('\njobs:'));
+  const workflowJobs = [
+    ...new Set([...jobsBlock.matchAll(/^ {2}([a-z][a-z0-9_-]*):\s*$/gm)].map((m) => m[1])),
+  ];
+  check(`ci.yml declares ${workflowJobs.length} jobs to compare against`, workflowJobs.length >= 4, workflowJobs.join(', '));
+  check(
+    `facts ci_jobs_green (${facts.get('ci_jobs_green')}) equals the job count ci.yml declares`,
+    Number(facts.get('ci_jobs_green')) === workflowJobs.length,
+    `workflow jobs: ${workflowJobs.join(', ')}`,
+  );
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed.`);
