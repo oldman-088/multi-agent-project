@@ -143,13 +143,19 @@ test.describe('Journey 2 — Connect a browser device (pairing)', () => {
     await page.getByTestId('start-pairing-button').click();
     const pairing = page.getByTestId('pairing-code-display');
     await expect(pairing).toBeVisible();
-    const code = (await pairing.textContent())?.trim() ?? '';
-    expect(code.length).toBeGreaterThanOrEqual(6);
+    // Read only the code value: the display's textContent also contains the
+    // localized label, which the backend rejects as a malformed pairing code.
+    const pairingValue = page.getByTestId('pairing-code-value');
+    await expect(pairingValue).toBeVisible();
+    const code = (await pairingValue.textContent())?.trim() ?? '';
+    expect(code, 'pairing code must be the raw 8-char value').toMatch(/^[A-Z0-9]{8}$/);
 
     await page.getByTestId('pairing-code-input').fill(code);
     await page.getByTestId('save-connection-button').click();
 
-    const deviceRow = page.getByTestId('device-row').first();
+    // The device inventory may already hold devices paired by other journeys;
+    // this pairing appends the new one at the end of the list.
+    const deviceRow = page.getByTestId('device-row').last();
     await expect(deviceRow).toBeVisible();
     await expect(deviceRow).toContainText(/READY|متصل/);
 

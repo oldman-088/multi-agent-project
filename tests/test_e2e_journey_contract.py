@@ -23,6 +23,9 @@ What is enforced
    named, and no journey is skipped.
 5. The CI ``e2e`` job runs the Playwright suite and then the accessibility
    suite, so the new journeys are executed by the same job that gates merges.
+6. The pairing journeys read the bare code from ``pairing-code-value`` instead
+   of the display's labeled text, so the input the backend receives is a valid
+   8-character pairing code (the label in the payload is rejected with 422).
 
 Run: ``pytest tests/test_e2e_journey_contract.py -q`` (part of scripts/check.sh).
 """
@@ -297,6 +300,30 @@ def test_the_pairing_origin_is_the_documented_local_mock_origin() -> None:
     assert "'http://mock.local'" in support, (
         "the browser-bridge journeys pair against the documented local mock origin"
     )
+
+
+def test_pairing_journeys_read_the_bare_pairing_code_value() -> None:
+    """The pairing display mixes a localized label with the code value.
+
+    The journeys must fill the input from the ``pairing-code-value`` span (the
+    bare 8-character code). Submitting the display's full ``textContent`` sends
+    e.g. "رمز الاقتران ABCD1234", which the backend rejects with 422 and no
+    device gets paired — the failure mode of Journey 11 on main.
+    """
+    connections_page = (REPO_ROOT / "frontend" / "src" / "pages" / "Connections.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert 'data-testid="pairing-code-value"' in connections_page, (
+        "Connections.tsx exposes the bare pairing code under pairing-code-value"
+    )
+    for spec_name in ("spec_connections_journey.spec.ts", "spec_journeys.spec.ts"):
+        source = (E2E_DIR / spec_name).read_text(encoding="utf-8")
+        assert "pairing-code-value" in source, (
+            f"{spec_name} must read the pairing code from the pairing-code-value span"
+        )
+        assert "/^[A-Z0-9]{8}$/" in source, (
+            f"{spec_name} must assert the raw 8-character pairing-code shape"
+        )
 
 
 # --------------------------------------------------------------------------- #

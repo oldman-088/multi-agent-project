@@ -85,8 +85,12 @@ test.describe('Journey 11 — Connection Manager', () => {
     await page.getByTestId('start-pairing-button').click();
     const pairingCode = page.getByTestId('pairing-code-display');
     await expect(pairingCode).toBeVisible();
-    const code = (await pairingCode.textContent())?.trim() ?? '';
-    expect(code.length).toBeGreaterThanOrEqual(6);
+    // The display carries a localized label next to the code; only the value
+    // span is a valid pairing code (8 chars, [A-Z0-9], browser_bridge alphabet).
+    const pairingCodeValue = page.getByTestId('pairing-code-value');
+    await expect(pairingCodeValue).toBeVisible();
+    const code = (await pairingCodeValue.textContent())?.trim() ?? '';
+    expect(code, 'pairing code must be the raw 8-char value').toMatch(/^[A-Z0-9]{8}$/);
 
     await page.getByTestId('pairing-code-input').fill(code);
     await page.getByTestId('save-connection-button').click();

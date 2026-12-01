@@ -90,7 +90,9 @@ export function ConnectionsPage() {
         {pairingCode && (
           <p data-testid="pairing-code-display">
             <span>{t('pairingCodeLabel')}</span>{' '}
-            <span className="ltr-island" dir="ltr">{pairingCode}</span>
+            <span className="ltr-island" dir="ltr" data-testid="pairing-code-value">
+              {pairingCode}
+            </span>
           </p>
         )}
 
