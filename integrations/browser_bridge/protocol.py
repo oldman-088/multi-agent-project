@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+#: Wire protocol version every frame carries (docs/PROTOCOL.md §6.1).
+PROTOCOL_VERSION = "1.0"
+
 CLOSE_INVALID_FRAME = 4400
 CLOSE_BAD_CREDENTIAL = 4401
 CLOSE_ORIGIN_REFUSED = 4403
@@ -17,6 +20,61 @@ MAX_PROMPT_CHARS = 120_000
 MAX_RESPONSE_CHARS = 200_000
 MAX_TAB_EVENTS = 50
 PAIRING_TTL_SECONDS = 300
+
+# --- WebSocket runner limits (docs/PROTOCOL.md §8) ------------------------- #
+#: Prompts held for a tab that has not acknowledged them yet.
+MAX_QUEUED_PROMPTS_PER_TAB = 20
+#: A queued prompt is retried at most this many times before it fails.
+MAX_PENDING_DELIVERY_ATTEMPTS = 3
+#: Seconds a queued prompt may stay undelivered before it expires.
+PENDING_TTL_SECONDS = 300.0
+#: Seconds a session credential stays valid without a heartbeat.
+SESSION_TOKEN_TTL_SECONDS = 300.0
+#: Longest `RESPONSE_DELTA` / `ADAPTER_BROKEN` / `LOG` string the runner keeps.
+MAX_FRAME_TEXT_CHARS = 8_000
+#: Longest reason the runner echoes back to the client.
+MAX_REASON_CHARS = 200
+
+
+# --- Frame types the standalone runner answers (docs/PROTOCOL.md §6.1) ----- #
+class FrameType:
+    """Frame names the bridge speaks on ``/ws/bridge``.
+
+    Names mirror ``integrations/userscript/src/security/schema.ts`` and
+    ``core/message-handler.ts`` so the shipped bundle and the runner agree.
+    """
+
+    # userscript -> bridge
+    HEARTBEAT = "HEARTBEAT"
+    PAIR = "PAIR"
+    PAIR_START = "PAIR_START"
+    VERIFICATION_REQUIRED = "VERIFICATION_REQUIRED"
+    ADAPTER_BROKEN = "ADAPTER_BROKEN"
+    PAGE_STATE = "PAGE_STATE"
+    GET_ADAPTER = "GET_ADAPTER"
+    RESPONSE = "RESPONSE"
+    RESPONSE_DELTA = "RESPONSE_DELTA"
+    EVENT = "EVENT"
+    ACK = "ACK"
+    PULL = "PULL"
+    ENQUEUE = "ENQUEUE"
+    AGENT_COMMAND_RESULT = "AGENT_COMMAND_RESULT"
+    LOG = "LOG"
+    # bridge -> userscript
+    HEARTBEAT_ACK = "HEARTBEAT_ACK"
+    PAIRING_RESULT = "PAIRING_RESULT"
+    PAIRING_CHALLENGE = "PAIRING_CHALLENGE"
+    SEND_MESSAGE = "SEND_MESSAGE"
+    ADAPTER = "ADAPTER"
+    PENDING = "PENDING"
+    CANCEL = "CANCEL"
+    AGENT_COMMAND = "AGENT_COMMAND"
+    ERROR = "ERROR"
+
+
+#: Client frames a socket may send before it has proven its credential.
+UNAUTHENTICATED_FRAMES = frozenset({FrameType.HEARTBEAT, FrameType.PAIR, FrameType.PAIR_START})
+
 
 BridgeSessionState = Literal[
     "DISCONNECTED",
@@ -84,6 +142,29 @@ class BridgeExecutionError(RuntimeError):
     def __init__(self, code: BridgeErrorCode, message: str) -> None:
         super().__init__(message)
         self.code: BridgeErrorCode = code
+
+
+class BridgeQueueError(RuntimeError):
+    """Raised when a tab-side queue operation cannot be honoured.
+
+    ``close_code`` is non-``None`` when the offender is the socket itself (the
+    runner closes the connection); otherwise the frame is answered with an
+    ``ERROR`` frame and the connection stays open.
+    """
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        request_id: str | None = None,
+        close_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.request_id = request_id
+        self.close_code = close_code
 
 
 def validate_loopback_bind(host: str) -> str:

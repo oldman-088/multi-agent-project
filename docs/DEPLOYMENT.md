@@ -78,7 +78,7 @@ docker compose down -v                  # حذف البيانات (تدميره�
 
 **ماذا يثبت CI ولا يثبت محليًا:** بيئة هذا التسليم لا يتوفر فيها Docker، لذلك الفحوص المحلية هنا ثابتة (YAML/عقد في `tests/acceptance/test_container_config.py`) فقط؛ أما البناء والإقلاع وفحوص الصحة فتُنفَّذ في مهمة `containers` من `.github/workflows/ci.yml` — وهي مُثبتة خضراء على رأس هذا الـ PR (بناء الصورتين + `healthy` للخدمات الثلاث + `/api/health` مباشرًا وعبر وكيل الواجهة + PostgreSQL 16.16 بـ23 جدولًا بعد `Running upgrade`). قبل اعتماد نشر حقيقي اقرأ نتيجة المهمة على commit الرأس المطلوب، لا هذا النص.
 
-**لا تُشغَّل الجسر المحلي في حاوية:** `integrations/browser_bridge/protocol.py` يرفض أي رابط غير `127.0.0.1`/`::1`، والجسر يتصل بملف تعريف متصفح حقيقي على المضيف؛ نشره بحاوية بمنفذ منشور يُخالف `docs/SPEC.md §3.2`. لذلك `docker-compose.yml` لا يتضمن خدمة جسر، وتبقى عملية الجسر المستقلة غير موجودة كخدمة (انظر §6 بند 2).
+**لا تُشغَّل الجسر المحلي في حاوية:** `integrations/browser_bridge/protocol.py` يرفض أي رابط غير `127.0.0.1`/`::1`، والجسر يتصل بملف تعريف متصفح حقيقي على المضيف؛ نشره بحاوية بمنفذ منشور يُخالف `docs/SPEC.md §3.2`. لذلك `docker-compose.yml` لا يتضمن خدمة جسر. مشغّل الجسر المستقل موجود ويُشغَّل يدويًا على المضيف بـ `python -m integrations.browser_bridge.src.app` (فحص صحته: `GET /health`)، وما لم يُسلَّم بعد هو إدارته كخدمة نظام (systemd/سجل بدء) — انظر §6 بند 2.
 
 ## 3. أسرار وبيانات (نفس القاعدة للمسارين المباشر والحاويات)
 
@@ -246,7 +246,7 @@ curl --fail http://127.0.0.1:8000/api/health   # في النشر: عبر الو�
 لا تنشر هذه الشجرة كما هي قبل إكمال واختبار البنود التالية:
 
 1. إنهاء مراجعة أمنية للتكوين production: TLS أمام الخادم، cookies `Secure`, إعداد CORS/Origin محدد، صلاحيات وقيود الوصول، rate limiting، إدارة/تدوير الأسرار، وسجلات منقحة. cookie helper الحالي يضع `HttpOnly` و`SameSite=Lax` لكنه لا يضع `Secure` صراحةً.
-2. توفير عملية جسر فعلية مستقلة/موثقة أو تعطيل وظائف الجسر حتى توفرها. إذا شُغّل الجسر، يظل ربطه على loopback فقط (`127.0.0.1`/`::1`) مع تحقق Origin وcredential؛ لا تضعه خلف منفذ عام.
+2. إدارة الجسر كخدمة نظام موثقة (unit/startd/restart وسياسة تحديث) — **المشغّل نفسه مُسلَّم**: `integrations/browser_bridge/src/app.py` يخدم `/ws/bridge` و`/health` و`/diagnostics/logs` على loopback، ويقترن ويعيد السحب من طابور كل علامة ويُجيب `GET_ADAPTER` (انظر `docs/PROTOCOL.md §6.1.3`). إذا شُغّل الجسر، يظل ربطه على loopback فقط (`127.0.0.1`/`::1`) مع تحقق Origin وcredential عند كل إطار؛ لا تضعه خلف منفذ عام. الخلفية تستدعي الجسر داخل عمليتها (`backend/app/api/state.py`)، فلا تُشغّل مشغّلًا ثانيًا على 8765 وتتوقع أن يرى أجهزتها.
 3. إكمال ما تبقّى من تكوين النشر: صور مُوقَّعة في سجل صور مُدار (الصور الحالية تُبنى محليًا وتُوسم بـ`${NEXUS_IMAGE_TAG:-local}` بلا توقيع ولا دفع إلى سجل بعيد)، وسياسة تخزين دائم/نسخ احتياطي مُجرَّبة، ومراقبة/سجلات مجمَّعة، وTLS أمام الكومة. الملفات نفسها **مُسلَّمة**: `docker-compose.yml`، `infrastructure/docker/backend.Dockerfile`، `infrastructure/docker/frontend.Dockerfile`، `infrastructure/docker/backend-entrypoint.sh`، `.dockerignore`، `.env.example`، مع فحوص `tests/acceptance/test_container_config.py` ومهمة `containers` في CI.
 4. اختبار `downgrade -1` على PostgreSQL واختبار الاستعادة/التراجع في بيئة مطابقة: دورة `upgrade head → downgrade base → upgrade head` نُفِّذت على PostgreSQL في مهمة `check` من CI عبر `tests/test_postgres_parity.py` (عند ضبط `NEXUS_TEST_POSTGRES_URL`)، وعلى SQLite في `bash scripts/check.sh` عبر `tests/test_deployment_upgrade_rollback.py`؛ أما الإرجاع عبر وسم الصورة وعملية النسخ/الاستعادة الفعلية فما زالا غير مُنفَّذَين.
 5. تشغيل رحلة E2E كاملة على نفس artifact/الإعداد مع متصفحات Playwright، وإثبات نجاحها من check run للرأس المراد نشره.
@@ -263,7 +263,7 @@ curl --fail http://127.0.0.1:8000/api/health   # في النشر: عبر الو�
 | إعداد أسرار production | secret manager موثق | ⚠️ Partial — الإجراء موثَّق في §5.3 وحماية `${VAR:?…}` مُسلَّمة؛ مدير الأسرار الخارجي نفسه غير مُهيَّأ/Not started. |
 | نشر/حاويات قابلة للتكرار | ملفات نشر + smoke test | Partial — ملفات الحاويات (§2.5) وإقلاع مُتحقَّق منه في مهمة `containers`؛ تبقى registry/توقيع وTLS والنسخ الاحتياطي غير مُسلَّمة. |
 | PostgreSQL parity/rollback | run حديث على PostgreSQL واختبار downgrade | `upgrade head` على PostgreSQL الفارغ مُتحقَّق في مهمة `containers`؛ دورة `downgrade base`/`upgrade head` نُفِّذت في مهمة `check` عبر `tests/test_postgres_parity.py`؛ الإرجاع بالوسوم غير مُنفَّذ. |
-| جسر browser محمي | خدمة فعلية وفحوص بروتوكول/Origin/credential | Partial؛ خدمة Python داخل العملية، ولا يوجد مشغل مستقل كامل. |
+| جسر browser محمي | خدمة فعلية وفحوص بروتوكول/Origin/credential | Partial؛ خدمة داخل العملية **ومشغّل WebSocket مستقل مع طابور وإعادة سحب** (مثبَّتان في `tests/test_browser_bridge_app.py` وJourney 13)؛ يبقى تشغيله كخدمة نظام غير مُسلَّم. |
 
 ## 8. التوافق مع المواصفة
 
