@@ -49,8 +49,10 @@ Local run against a throwaway server::
     export NEXUS_TEST_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
     python -m pytest tests/test_postgres_parity.py -q
 
-``asyncpg`` is the driver (the ``postgres`` extra of ``pyproject.toml``). It is an
-explicit recorded skip when missing, so the module stays green on a host that installed
+``asyncpg`` is the async driver and ``psycopg`` the sync driver (both declared by the
+``postgres`` extra of ``pyproject.toml``; see
+``test_the_postgres_extra_ships_the_sync_driver_the_parity_check_opens``). A missing
+driver is an explicit recorded skip, so the module stays green on a host that installed
 only ``.[test]``; the CI ``check`` job installs ``.[test,postgres]`` and sets the URL, so
 there the parity tests EXECUTE instead of skipping.
 """
@@ -59,6 +61,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -942,6 +945,40 @@ def test_the_scratch_url_keeps_the_password_the_server_accepts() -> None:
     assert parsed.password == "a-real-looking-password"
     assert parsed.database == "nexus_parity_abc123"
     assert parsed.drivername.startswith("postgresql")
+
+
+def test_the_postgres_extra_ships_the_sync_driver_the_parity_check_opens() -> None:
+    """``.[postgres]`` must install BOTH drivers this check depends on.
+
+    The application speaks to PostgreSQL through the async ``asyncpg`` driver, but the
+    schema-parity harness (this module) and ``apps/backend/tests/conftest.py`` open the
+    database with the *synchronous* ``sqlalchemy.create_engine("postgresql://…")``.
+    SQLAlchemy 2.x resolves a bare ``postgresql://`` URL to the psycopg3 DBAPI, so a
+    ``postgres`` extra that declared only ``asyncpg`` made every PostgreSQL-backed test
+    die with ``ModuleNotFoundError: No module named 'psycopg'`` in the CI ``check`` job
+    — a failing job that had nothing to do with schema parity.
+
+    This test pins the dependency contract in ``pyproject.toml`` so the extra cannot
+    silently regress. It asserts on the declared requirement *and* that SQLAlchemy
+    really resolves the driver, which is the exact call that blew up.
+    """
+    pyproject = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    extra = re.search(r"^postgres\s*=\s*\[(?P<body>[^\]]*)\]", pyproject, re.MULTILINE)
+    assert extra is not None, "pyproject.toml no longer declares a `postgres` extra"
+    body = extra.group("body")
+    assert "asyncpg" in body, f"the async application driver is missing: {body}"
+    assert "psycopg" in body, (
+        "the `postgres` extra must also install psycopg: the sync engine used by the "
+        f"parity harness resolves `postgresql://` to psycopg3. Declared: {body}"
+    )
+
+    # The behavioural half: this is the resolution that raised ModuleNotFoundError.
+    engine = sa.create_engine("postgresql://user:password@127.0.0.1:5432/postgres")
+    try:
+        assert engine.dialect.name == "postgresql"
+        assert engine.dialect.driver == "psycopg", engine.dialect.driver
+    finally:
+        engine.dispose()
 
 
 def test_an_unreachable_server_is_skipped_instead_of_failing(

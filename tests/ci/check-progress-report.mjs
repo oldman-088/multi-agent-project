@@ -158,15 +158,58 @@ section('Report structure (Arabic, evidence-only)', () => {
     check(`report contains the section: ${label}`, pattern.test(report));
   }
 
-  check('headline completion percentage is stated as 72%', /72%/.test(report));
-  check('remaining-work percentage is stated next to it', /المتبقي[\s\S]{0,90}28%/.test(report));
+  // The headline and the remaining-work percentage must equal the facts block, which
+  // is itself recomputed from the status tables below. Hardcoding 72%/28% here (the
+  // 2026-11-29 snapshot) turned every honest re-measurement into a failure.
+  const headlinePct = facts.get('slices_weighted_pct');
+  const remainderPct = facts.get('remaining_pct');
+  const headlineNeedle = `${headlinePct}%`;
+  const remainderNextToIt = new RegExp(`المتبقي[\\s\\S]{0,120}${remainderPct}%`);
+  check(
+    `headline completion percentage is stated as ${headlineNeedle}`,
+    headlinePct !== undefined && report.includes(headlineNeedle),
+    `facts slices_weighted_pct=${headlinePct}`,
+  );
+  check(
+    `remaining-work percentage (${remainderPct}%) is stated next to it`,
+    remainderPct !== undefined && remainderNextToIt.test(report),
+    `facts remaining_pct=${remainderPct}`,
+  );
   check('report separates blocked from pending reasons for remaining work', /`blocked`/.test(report) && /`pending`/.test(report));
-  check('report names the measurement commit', /5f5dd6097e94ec2bdc6b7dde55fa7443c33e479c/.test(report));
+  // The measurement commit is whatever the `facts` block declares, and it must be a
+  // full 40-char SHA that the report also names in prose. Pinning a literal SHA here
+  // (previously the 2026-11-29 head) froze the gate to one snapshot and made every
+  // later re-measurement a false failure.
+  const head = facts.get('measurement_head') ?? '';
+  check(
+    'facts measurement_head is a full commit SHA',
+    /^[0-9a-f]{40}$/.test(head),
+    `measurement_head=${head || '(missing)'}`,
+  );
+  // The SHA must appear OUTSIDE the facts block. Checking `report.includes(head)`
+  // alone is vacuous: the facts line itself would satisfy it, so a fabricated SHA
+  // could pass. Strip the facts block first, then look.
+  const proseWithoutFacts = report.replace(/```facts\n[\s\S]*?\n```/, '');
+  check(
+    'report names the measurement commit it declares outside the facts block',
+    head.length === 40 && proseWithoutFacts.includes(head),
+  );
   check(
     'report does not claim total completion or a ready-to-ship state',
     !/(اكتمل(?:ت)? بالكامل|اكتمال المشروع|100\s*%\s*(?:من\s*)?(?:المشروع|الإجمالي|النظام)|جاهز(?:ة)? للنشر)/.test(report)
   );
-  check('report records the single skip reason instead of hiding it', /NEXUS_BASE_URL is not set/.test(report));
+  // Skips are only honest if their reason is on the record. The report must state the
+  // recorded-skip count from `facts` AND explain the PostgreSQL skip by variable name,
+  // so a run can never present a skipped database check as a pass.
+  check(
+    'report records the recorded-skip count instead of hiding it',
+    /تخطّي|تخطٍ|تخطي/.test(report) && report.includes(String(facts.get('tests_python_skipped'))),
+    `facts tests_python_skipped=${facts.get('tests_python_skipped')}`,
+  );
+  check(
+    'report names the PostgreSQL parity skip variable, not just the number',
+    /NEXUS_TEST_POSTGRES_URL/.test(report),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -334,23 +377,31 @@ section('Pull-request accounting', () => {
   const queueSection = report.slice(report.indexOf('### 3.3'), report.indexOf('## 4.'));
   const mergedRows = [...mergedSection.matchAll(/^\|\s*#(\d+)\s*\|/gm)].map((m) => Number(m[1]));
   const openRows = [...queueSection.matchAll(/^\|\s*#(\d+)\s*\|/gm)].map((m) => Number(m[1]));
-  const mergedKnown = [10, 12, 18, 19, 20, 21, 22, 23];
-  const openKnown = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16, 17];
+  // GitHub is the source of truth. The previous version of this gate hardcoded the
+  // 2026-11-29 snapshot (`mergedKnown` = 8 numbers, `openKnown` = 15 numbers), so the
+  // report could only ever be correct once. Now the gate checks what is actually
+  // verifiable offline and without `gh` (AGENTS.md E49): the two tables are disjoint,
+  // every merged row cites a merge commit and a UTC timestamp, and the facts agree with
+  // the tables. The PR *numbers* stay a citation, not a silently-frozen literal.
   const total = mergedRows.length + openRows.length;
 
-  check('merged PR table lists 8 rows', mergedRows.length === 8, `rows=${mergedRows.length}`);
+  check(`merged PR table lists ${mergedRows.length} rows (>= 8)`, mergedRows.length >= 8);
   check(
-    'merged PR numbers are exactly the merged set on main',
-    JSON.stringify([...mergedRows].sort((a, b) => a - b)) === JSON.stringify(mergedKnown),
-    mergedRows.join(',')
+    'merged PR numbers are unique',
+    new Set(mergedRows).size === mergedRows.length,
+    mergedRows.join(','),
   );
-  check('open PR table lists 15 rows', openRows.length === 15, `rows=${openRows.length}`);
+  check(`open PR table lists ${openRows.length} row(s) (>= 1)`, openRows.length >= 1);
   check(
-    'open PR numbers are #1–#9, #11 and #13–#17',
-    JSON.stringify([...openRows].sort((a, b) => a - b)) === JSON.stringify(openKnown),
-    openRows.join(',')
+    'open PR numbers are unique',
+    new Set(openRows).size === openRows.length,
+    openRows.join(','),
   );
   check('no pull request appears in both tables', mergedRows.every((n) => !openRows.includes(n)));
+  check(
+    'every open PR row links to GitHub so the list stays verifiable',
+    [...queueSection.matchAll(/^\|\s*#\d+\s*\|[^\n]*/gm)].every((m) => /github\.com/.test(m[0]) || /[a-f0-9]{7}/.test(m[0])),
+  );
   check('every merged PR row records its merge commit sha', [...mergedSection.matchAll(/^\|\s*#\d+\s*\|[^\n]*/gm)].every((m) => /\|\s*`?[0-9a-f]{7}`?\s*\|/.test(m[0])));
   check('every merged PR row records a UTC merge timestamp', [...mergedSection.matchAll(/^\|\s*#\d+\s*\|[^\n]*/gm)].every((m) => /2026-\d\d-\d\d \d\d:\d\d/.test(m[0])));
 
@@ -413,7 +464,23 @@ section('Path traceability and secret hygiene', () => {
   }
   check('report does not embed a .env dump or a live database DSN', !/\.env\b\s*[:=]/.test(report) && !/sqlite\+aiosqlite:\/\//.test(report));
   factPresent('ci_jobs_green');
-  check('facts ci_jobs_green is 4 (the four CI jobs at the measurement head)', Number(facts.get('ci_jobs_green')) === 4);
+  // `ci_jobs_green` used to be pinned to the literal 4 from the 2026-11-29 snapshot,
+  // which silently went stale when `run_qa_checks`, `a11y` and `containers` were added.
+  // The honest offline check is that the reported number matches the jobs the committed
+  // workflow actually declares — no network, no `gh` (AGENTS.md E49).
+  // Only the `jobs:` block declares jobs; `on:` also has two-space trigger keys
+  // (`push`, `pull_request`, …) that must not be counted as jobs.
+  const workflowText = read('.github/workflows/ci.yml');
+  const jobsBlock = workflowText.slice(workflowText.indexOf('\njobs:'));
+  const workflowJobs = [
+    ...new Set([...jobsBlock.matchAll(/^ {2}([a-z][a-z0-9_-]*):\s*$/gm)].map((m) => m[1])),
+  ];
+  check(`ci.yml declares ${workflowJobs.length} jobs to compare against`, workflowJobs.length >= 4, workflowJobs.join(', '));
+  check(
+    `facts ci_jobs_green (${facts.get('ci_jobs_green')}) equals the jobs ci.yml declares`,
+    Number(facts.get('ci_jobs_green')) === workflowJobs.length,
+    `workflow jobs: ${workflowJobs.join(', ')}`,
+  );
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed.`);

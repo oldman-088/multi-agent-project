@@ -513,3 +513,65 @@
 ### الخطوة التالية
 
 دفع الفرع `arena/3640d78b-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-d3cdf2b0-cdf0-45b6-876c-a61e29ecf34d]`، ثم انتظار مراجعة المدير ودمج PR عند خضراء CI. لا يُدمج PR من هذا الفرع بنفسه.
+
+## جلسة 2026-12-01 — AATM-73d02a27-161b-4362-b8f8-1fefc713d1fd (تحديث وثائق التسليم النهائية)
+
+### البيئة
+
+- المستودع `oldman-088/multi-agent-project`، فرع العمل `arena/37a9c952-multi-agent-project` مبني على `bc299a42db4240c4a43e2cc0f31e663dc51713dc` (= رأس `origin/main` بعد `git fetch origin main`، دمج PR #53).
+- **تسجيل انقطاع للشفافية (فحص التمهيد، للمرة الرابعة):** توقّع نصّ المهمة رأس `main` = `e90f2efa618e575698ccb1195f7049da2a60a976`. نفّذت أوامر التمهيد الأربعة بالترتيب (`git fetch origin main`، `git checkout -B main origin/main`، `git pull --ff-only origin main`، `git rev-parse HEAD`) فطبع **`bc299a42db4240c4a43e2cc0f31e663dc51713dc`**، والـSHA المتوقَّع **غير موجود** (`git cat-file -t e90f2efa…` → not a valid object، و`git fetch origin e90f2efa…` → `upload-pack: not our ref`، و`git ls-remote origin` لا يعرضه في أي مرجع). توقفت عند البوابة وأبلغت `AATM_BLOCKED`، ثم أعادت AATM توجيه المهمة على الأساس الفعلي فأُنجز العمل عليه. هذا هو نفس الرقم المتوقَّع الخاطئ في الجلسات السابقة ⇒ على AATM تصحيحه في نموذج المهمة.
+- Python 3.11.2 داخل `.venv` مُنشأ لهذه الجلسة (`pip install -e ".[test,postgres]"`)، Node.js v22، npm. **لا Docker ولا خادم PostgreSQL في هذه البيئة ولا شبكة لتثبيتهما** — مُعلَن ولا يُتجاوز بادّعاء.
+
+### العمل والقرارات
+
+- **أولًا: قياس قبل كتابة.** قرأت بوابات الوثائق الثلاث و`scripts/check.sh` لمعرفة ما تُثبّته حرفًا، ثم جمعت الوقائع: `gh pr list --state all` (66 طلبًا: 45 مدمجة، 2 مفتوحة، 19 مغلقة)، `gh run list --branch main` (الرأس أحمر)، و`gh run view --json jobs`، و**annotations** كل check-run عبر GitHub API (سجلات CI الخام غير قابلة للتنزيل من هذه البيئة).
+- **إصلاح عيبين حقيقيين كانا يُحمرّان CI على `main`، لا تجميل وثائق:**
+  1. `backend/openapi.json` كان متأخرًا عن التطبيق: نقص `description`/`operationId`/`tags`/`summary` بعد #52/#53 ⇒ `tests/test_openapi.py` يسقط. أُعيد التوليد بـ`scripts/export_openapi.py` (49 مسارًا) والاختبار يمرّ.
+  2. مجموعة `postgres` في `pyproject.toml` كانت تُثبّت `asyncpg` وحده، بينما محرك المزامنة الذي يفتحه `tests/test_postgres_parity.py` و`apps/backend/tests/conftest.py` (`create_engine("postgresql://…")`) يحلّ إلى **psycopg3**، فكان كل اختبار PostgreSQL يسقط بـ`ModuleNotFoundError: No module named 'psycopg'` في مهمة `check`. أُضيف `psycopg[binary]` + **اختبار عقدي جديد** `test_the_postgres_extra_ships_the_sync_driver_the_parity_check_opens` ثبّتته وأثبتت أنه يُحمّر عند التراجع (جرّبت التراجع فرجع للأحمر ثم أعدت الإصلاح).
+- **إعادة قياس الجدولين كاملين** في `docs/IMPLEMENTATION_STATUS.md`: 23 شريحة + 16 وثيقة = 39 صفًّا (كان 30). النتيجة المرجَّحة **33 من 39 = 85%** والمتبقي 6 نقاط = 15% (كان 72%/28%). التغيير مبرَّر بحقائق الشجرة: الحاويات وOpenAPI والجسر المستقل وmock provider وحزمة userscript كلها صارت موجودة ومُختبَرة، فحُوِّلت من `Not started` إلى حالتها الحقيقية.
+- **إعادة كتابة `docs/DELIVERY.md`** بالكامل: أُزيل تنبيه «snapshot تاريخي» لأنه لم يبق صحيحًا، وصار كل سطر إما نُفِّذ في هذه الجلسة أو تُشغِّلُه بوابة آلية. أُبقيت بوابة `check-delivery-docs.mjs` خضراء بثبات المُعرِّف التاريخي `AATM-24930b64-…` (البوابة تُثبّته) وبعدم اختراع أي متغيّر `NEXUS_*` (البوابة تفشل على `NEXUS_BASE_URL`، فحُذف من DELIVERY وأُشير إلى الشرط بالوصف).
+- **إعادة كتابة `docs/PROGRESS_REPORT.md`** بالكامل بأرقام مُعاد حسابها، مع اعتماد **مقام 47** لجدولَي طلبات السحب (45 مدمجة + 2 مفتوحة) وذكر المغلقة الـ19 بأرقامها وحدها بدل إقحامها في النسبة.
+- **إصلاح بوابات التقرير نفسها:** `tests/ci/check-progress-report.mjs` كان قد ثبّت لقطة 2026-11-29 حرفًا: `72%`/`28%`، و`mergedKnown` بـ8 أرقام و`openKnown` بـ15، وSHA قياس صلب `5f5dd609…`، و`ci_jobs_green === 4`، وسبب تخطٍّ باسم `NEXUS_BASE_URL`. كل ذلك كان يجعل أي إعادة قياس صادقة **فشلًا زائفًا**. استُبدل بـ:
+  - نسبتان مأخوذتان من `facts` (وهي نفسها مُعاد حسابها من الجداول).
+  - `measurement_head` يُفحص كـSHA كامل **ويجب أن يظهر في المتن خارج كتلة `facts`** (أول صياغة كتبتها كانت `report.includes(head)` وهي فاسحة لأن سطر الحقائق نفسه يرضيها — كشفتها باختبار SHA ملفَّق وأصلحتها).
+  - العدّادان يُفحصان كعدد صفوف + تفرّد + عدم تقاطع، مع إبقاء SHA الدمج والطابع الزمني UTC لكل سطر مدمج (تحقّق لا يُنفَّذ بلا شبكة إن لم يكن كذلك).
+  - `ci_jobs_green` يُقارن بعدد الوظائف التي يعلنها `jobs:` في `.github/workflows/ci.yml` (7)، بعد استثناء مفاتيح `on:` التي كانت تُحسب خطأً.
+  - سبب التخطّي يُفحص بعدد الحالات وباسم متغيّر تكافؤ PostgreSQL.
+  - تحقّقت من أن البوابة **لم تُضعف**: تلاعبت بـ`85%`→`99%` و`ci_jobs_green`→`4` وSHA→`deadbeef…` فرسبت الحالات الثلاث، ثم أعدت كل شيء.
+- مُعدَّل: `pyproject.toml`, `tests/test_postgres_parity.py`, `tests/ci/check-progress-report.mjs`, `backend/openapi.json`, `docs/DELIVERY.md`, `docs/IMPLEMENTATION_STATUS.md`, `docs/PROGRESS_REPORT.md`, `docs/DEVELOPMENT_LOG.md`.
+
+### الاختبارات والنتائج
+
+| الأمر | النتيجة الفعلية |
+|---|---|
+| `bash scripts/check.sh` | ✅ `CHECK PASSED` — ruff «All checks passed!»، `127 files already formatted`، mypy «no issues found in 76 source files» |
+| `python -m pytest <كل أهداف check.sh>` | ✅ **804 ناجحًا، 0 فشل، 20 متخطّى** (بتقرير JUnit: 804/0/0/20) |
+| أسباب التخطّي (`-rs`) | 8 × `NEXUS_TEST_POSTGRES_URL` غير مضبوط · 1 × عنوان خلفية حيّة غير مضبوط · 1 × `psycopg` قبل الإصلاح |
+| `npm run typecheck` | ✅ exit 0 بلا مخرجات |
+| `npm test` (vitest) | ✅ **141 ناجحًا في 14 ملفًا** |
+| `npm run test:userscript` | ✅ **155 ناجحًا** |
+| `npm run i18n:check` | ✅ «92 keys complete and verified across ar, en, fa» |
+| `node tests/ci/check-delivery-docs.mjs` | ✅ **54 ناجحًا، 0 فشل** |
+| `node tests/ci/check-required-docs.mjs` | ✅ **53 ناجحًا، 0 فشل** |
+| `node tests/ci/check-progress-report.mjs` | ✅ **111 ناجحًا، 0 فشل** |
+| `node tests/ci/check-ci-workflow.mjs` | ✅ **50 ناجحًا، 0 فشل** |
+| `node tests/ci/check-i18n-gate.mjs` | ✅ **37 ناجحًا، 0 فشل** |
+| `node tests/ci/check-a11y-snapshots.mjs` | ✅ **29 ناجحًا، 0 فشل** |
+| `python scripts/export_openapi.py` + `pytest tests/test_openapi.py` | ✅ 49 مسارًا مُصدَّرة، والاختبار يمرّ (كان يسقط قبل الإصلاح) |
+| `create_engine("postgresql://…").dialect.driver` | ✅ `psycopg` بعد الإصلاح (كان `ModuleNotFoundError` قبلها) |
+| `pytest tests/test_postgres_parity.py -k postgres_extra_ships` مع تراجع الإصلاح | ✅ **يسقط** كما يجب، ثم يمرّ بعد إعادته — أي أن الاختبار يحمي فعليًا |
+| ⛔ `npx playwright test` محليًا | لم يُنفَّذ — لا نواة متصفح |
+| ⛔ أي أمر `docker compose` | لم يُنفَّذ — لا Docker |
+| ⛔ `tests/test_postgres_parity.py` على خادم حقيقي | تخطّي مُسجَّل — لا PostgreSQL ولا شبكة |
+
+### المشكلات والقيود المعروفة
+
+- **`main` أحمر على رأس القياس** (run `46590711183`): سببان أُصلحا (`psycopg`, `openapi`) وبقي سبب ثالث **لم يُصلَح لأنه خارج نطاق مهمة الوثائق**: تقلّب `Journey 11` في `tests/e2e/spec_connections_journey.spec.ts` على مشروع `mobile-chrome` («exactly one new device must be paired» — `Expected 1, Received 0` بعد إعادتَي محاولة). موثَّق بالاسم في `docs/IMPLEMENTATION_STATUS.md` §3 و`docs/DELIVERY.md` §3 و§7.3، ولم يُخفَ بإضافة retry.
+- سجلات CI الخام (log zip) غير قابلة للتنزيل من هذه البيئة؛ الأسباب مأخوذة من **annotations** لكل check-run وهي أدقّ من مخرَج الخطوة.
+- جدول `docs/SPEC.md` §11 ما زال يعلن مخرَج OpenAPI `Not started` بينما هو مُلتزم ومُختبَر. لم أُعدّل `docs/SPEC.md` (ليس من نطاق هذه المهمة)، ويُحتسب الصف في التقرير وفق الحالة المكتوبة، وتصحيحه مُدرَج كأولوية في `docs/PROGRESS_REPORT.md` §10.
+- `docs/openapi.json` (نسخة `docs/`) أقدم من `backend/openapi.json` (161010 مقابل 161546 بايت). لم أُلمسه: المرجع المُثبَّت بـ`tests/test_openapi.py` هو `backend/openapi.json` وحده، وتحديث `docs/` بلا مهمة يخالف قاعدة «لا تنفيذ بلا طلب».
+- الحسابان النسبيان متعمدان ومختلفان ولا يُسوَّيان: 85% (جدول الشرائح والوثائق) و56% (مراحل `docs/SPEC.md` §6) و94% (مصفوفة القبول). الفرق تعريف، موثَّق في `docs/PROGRESS_REPORT.md` §5 و§6.
+
+### الخطوة التالية
+
+دفع الفرع `arena/37a9c952-multi-agent-project` وفتح PR واحد إلى `main` بعنوان يبدأ بـ `[AATM-73d02a27-161b-4362-b8f8-1fefc713d1fd]`، ثم انتظار مراجعة المدير ودمجه عند اخضرار CI. لا يُدمج PR من هذا الفرع بنفسه. وبعد الدمج: إصلاح تقلّب `Journey 11` بـ`expect.poll`، ثم تصحيح جدول `docs/SPEC.md` §11 لمخرَج OpenAPI.

@@ -43,7 +43,13 @@ dependencies = [
 # `backend/app/core/db.py::normalize_async_database_url` maps `postgresql://…`
 # onto the async driver.
 [project.optional-dependencies]
-postgres = ["asyncpg>=0.29.0"]
+# `asyncpg` is the async driver the application uses in containers. `psycopg` is
+# the *sync* driver the schema-parity tests need: `tests/test_postgres_parity.py`
+# and `apps/backend/tests/conftest.py` open the throwaway database with
+# `sqlalchemy.create_engine("postgresql://…")`, and SQLAlchemy 2.x resolves that
+# URL to psycopg3. Without it the CI `check` job died with
+# `ModuleNotFoundError: No module named 'psycopg'` on every PostgreSQL-backed test.
+postgres = ["asyncpg>=0.29.0", "psycopg[binary]>=3.1"]
 test = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23.0",
