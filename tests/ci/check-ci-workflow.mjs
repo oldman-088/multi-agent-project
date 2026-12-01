@@ -125,6 +125,47 @@ section('Operations-documentation gate', () => {
   );
 });
 
+section('Language coverage and accessibility gate', () => {
+  // SPEC §8.2 and §9: tri-locale completeness, RTL correctness and axe
+  // accessibility are product requirements, so their gates must run on every
+  // pull request — including a documentation-only one. They live in the
+  // always-run `validate` job (Node built-ins only, no dependency to miss) and
+  // are cross-checked by their own meta-gate.
+  const i18nGate = content.indexOf('node scripts/check-i18n.mjs');
+  const metaGate = content.indexOf('node tests/ci/check-i18n-gate.mjs');
+  const validateJob = content.indexOf('\n  validate:\n');
+  const typecheckJob = content.indexOf('\n  typecheck:\n');
+  check('runs the tri-locale and UI-copy completeness gate', i18nGate !== -1);
+  check('runs the language-coverage/accessibility CI meta-gate', metaGate !== -1);
+  check(
+    'both language gates live in the always-run validate job (before typecheck)',
+    i18nGate > validateJob &&
+      metaGate > validateJob &&
+      (typecheckJob === -1 || (i18nGate < typecheckJob && metaGate < typecheckJob)),
+    `validate@${validateJob} i18n@${i18nGate} meta@${metaGate} typecheck@${typecheckJob}`
+  );
+  check(
+    'the completeness gate also runs through npm in the TypeScript job',
+    has(content, 'npm run i18n:check')
+  );
+  check(
+    'the frontend suite (jsdom axe + tri-locale coverage) runs in CI',
+    has(content, 'npm test')
+  );
+  check('the Playwright axe/RTL suite runs in CI', has(content, 'npm run test:a11y'));
+  check(
+    'the python i18n/accessibility conformance suite runs through the check script',
+    has(content, 'scripts/check.sh')
+  );
+  // The language gates use Node built-ins only, so the validate job must not
+  // grow an install step that could fail for a missing package (AGENTS.md E49).
+  const validateBody = content.slice(
+    validateJob,
+    typecheckJob === -1 ? content.length : typecheckJob
+  );
+  check('the validate job still installs no dependencies', !/npm (ci|install)/.test(validateBody));
+});
+
 section('TypeScript gate', () => {
   check('has a typecheck job', /^  typecheck:\s*$/m.test(content));
   check('runs a TypeScript type check (tsc --noEmit)', has(content, 'tsc --noEmit'));

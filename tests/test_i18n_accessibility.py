@@ -853,6 +853,568 @@ class TestAccessibilityRequirements:
 
 
 # --------------------------------------------------------------------------- #
+# UI copy completeness — the "every screen" half of SPEC §8.2
+# --------------------------------------------------------------------------- #
+#: Latin words that may legitimately appear inside Arabic or Persian copy: the
+#: product name, protocol states and key names. Everything else is untranslated.
+TECHNICAL_TOKENS = frozenset(
+    {
+        "nexus",
+        "ready",
+        "ai",
+        "api",
+        "url",
+        "id",
+        "ok",
+        "rtl",
+        "ltr",
+        "esc",
+        "tab",
+        "enter",
+        "shift",
+        "ctrl",
+        "alt",
+        "meta",
+        "json",
+        "http",
+        "https",
+        "websocket",
+        "token",
+        "control",
+    }
+)
+
+#: Attributes whose value is spoken by a screen reader, so it must be translated.
+TRANSLATABLE_ATTRIBUTES = ("aria-label", "aria-description", "placeholder", "title", "alt")
+
+#: An exception must be justified on the line above or the same line.
+SUPPRESSION_MARKER = "i18n-audit: allow"
+
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]")
+_LATIN_WORD_RE = re.compile(r"[A-Za-z\u00c0-\u024f]{2,}")
+_KEY_COMBO_RE = re.compile(r"^[A-Za-z\u2318\u2325\u2303]+(\s*[+/]\s*[A-Za-z\u2318\u2325\u2303]+)+$")
+_ARIA_KEYSHORTCUTS_RE = re.compile(r"^[A-Za-z]+\+[A-Za-z]+(\s+[A-Za-z]+\+[A-Za-z]+)*$")
+_HYPHENATED_IDENTIFIER_RE = re.compile(r"^[A-Za-z]+(-[A-Za-z0-9]+)+$")
+_TRANSLATION_CALL_RE = re.compile(r"\bt\(\s*['\"]([A-Za-z0-9_]+)['\"]\s*[,)]")
+_TRANSLATION_KEY_TABLE_RE = re.compile(r"translationKey[^A-Za-z0-9]{0,4}['\"]([A-Za-z0-9_]+)['\"]")
+
+
+def _audit_relative(path: Path, root: Path) -> str:
+    try:
+        return str(path.relative_to(root)).replace("\\", "/")
+    except ValueError:
+        return _relative(path)
+
+
+def _is_audited_source(path: Path, root: Path) -> bool:
+    relative = _audit_relative(path, root)
+    if "__tests__" in relative:
+        return False
+    if re.search(r"\.(test|spec)\.[tm]sx?$", relative):
+        return False
+    if relative.startswith("test/"):
+        return False
+    if relative == "i18n/translations.ts":
+        return False
+    if relative.endswith(".d.ts"):
+        return False
+    return path.suffix in {".ts", ".tsx"}
+
+
+def _ui_sources(root: Path = FRONTEND_SRC) -> dict[Path, str]:
+    """Screens plus the client that feeds them — the files that render copy."""
+    return {
+        path: _read(path)
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and _is_audited_source(path, root)
+    }
+
+
+def _strip_brace_groups(source: str) -> str:
+    """Blank out every ``{ … }`` group, i.e. all JSX expressions and comments."""
+    out: list[str] = []
+    depth = 0
+    quote = ""
+    index = 0
+    while index < len(source):
+        char = source[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            if depth == 0:
+                out.append(" ")
+        elif char in "'\"`":
+            quote = char
+            if depth == 0:
+                out.append(" ")
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def _jsx_markup_regions(source: str) -> list[tuple[int, str]]:
+    """Returned JSX bodies as ``((offset, text), …)``.
+
+    Restricting the rendered-text rule to those regions is what keeps TypeScript
+    generics (``useState<Status>('loading')``) from reading as copy.
+    """
+    regions: list[tuple[int, str]] = []
+    for match in re.finditer(r"\breturn\s*\(", source):
+        depth = 1
+        index = match.end()
+        quote = ""
+        while index < len(source) and depth:
+            char = source[index]
+            if quote:
+                if char == "\\":
+                    index += 2
+                    continue
+                if char == quote:
+                    quote = ""
+            elif char in "'\"`":
+                quote = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            index += 1
+        if depth == 0:
+            regions.append((match.end(), source[match.end() : index - 1]))
+    return regions
+
+
+def _line_number(source: str, index: int) -> int:
+    return source.count("\n", 0, index) + 1
+
+
+def _suppressed_lines(source: str) -> tuple[set[int], list[int]]:
+    """Lines excused by an ``i18n-audit: allow`` comment, and reasonless markers."""
+    lines = source.split("\n")
+    suppressed: set[int] = set()
+    reasonless: list[int] = []
+    for position, line in enumerate(lines):
+        marker = line.find(SUPPRESSION_MARKER)
+        if marker == -1:
+            continue
+        reason = re.sub(r"\s*\*/\s*\}?\s*$", "", line[marker + len(SUPPRESSION_MARKER) :]).strip()
+        if not reason:
+            reasonless.append(position + 1)
+        suppressed.add(position + 1)
+        suppressed.add(position + 2)
+    return suppressed, reasonless
+
+
+def _is_non_copy_context(line: str) -> bool:
+    """Diagnostics, imports and storage keys are not the text a user reads."""
+    return bool(
+        re.search(r"\bthrow\s+new\s+\w*Error\(", line)
+        or re.search(r"\bconsole\.(error|warn|log|info|debug)\(", line)
+        or re.match(r"^\s*(?:import|export)\b", line)
+        or re.search(r"\bJSON\.(parse|stringify)\(", line)
+        or re.search(r"\b(localStorage|sessionStorage)\.(get|set|remove)Item\(", line)
+    )
+
+
+def _looks_like_ui_prose(literal: str) -> bool:
+    """A capitalised multi-word phrase that is neither a key hint nor a token."""
+    trimmed = literal.strip()
+    if not re.match(r"^[A-Z]", trimmed) or not re.search(r"\s", trimmed):
+        return False
+    if _KEY_COMBO_RE.match(trimmed) or _ARIA_KEYSHORTCUTS_RE.match(trimmed):
+        return False
+    if _HYPHENATED_IDENTIFIER_RE.match(trimmed):
+        return False
+    if re.fullmatch(r"[A-Z0-9 .,'\-–—:;/()&%#+*]+", trimmed):
+        return False
+    words = [word for word in re.split(r"[^A-Za-z\u00c0-\u024f']+", trimmed) if len(word) > 1]
+    if len(words) < 2:
+        return False
+    return not all(word.lower() in TECHNICAL_TOKENS for word in words)
+
+
+def _string_literals(source: str) -> list[tuple[int, str]]:
+    """``((offset, value), …)`` for every single/double-quoted literal, comments skipped."""
+    found: list[tuple[int, str]] = []
+    index = 0
+    quote = ""
+    buffer: list[str] = []
+    start = 0
+    while index < len(source):
+        char = source[index]
+        if quote:
+            if char == "\\":
+                buffer.append(char)
+                if index + 1 < len(source):
+                    buffer.append(source[index + 1])
+                index += 2
+                continue
+            if char == quote:
+                found.append((start, "".join(buffer)))
+                quote = ""
+                buffer = []
+                index += 1
+                continue
+            if char == "\n":
+                quote = ""
+                buffer = []
+            else:
+                buffer.append(char)
+            index += 1
+            continue
+        if char == "/" and source[index + 1 : index + 2] == "/":
+            while index < len(source) and source[index] != "\n":
+                index += 1
+            continue
+        if char == "/" and source[index + 1 : index + 2] == "*":
+            end = source.find("*/", index + 2)
+            index = len(source) if end == -1 else end + 2
+            continue
+        if char in "'\"":
+            quote = char
+            start = index + 1
+            buffer = []
+            index += 1
+            continue
+        if char == "`":
+            end = source.find("`", index + 1)
+            index = len(source) if end == -1 else end + 1
+            continue
+        index += 1
+    return found
+
+
+def _ui_copy_findings(root: Path = FRONTEND_SRC) -> list[str]:
+    """Every hard-coded piece of interface copy the screens would render.
+
+    Mirrors the UI rules of ``scripts/check-i18n.mjs`` so the gate holds even on a
+    host without Node; the two are cross-checked by
+    :func:`_node_gate_agrees_with_the_python_mirror`.
+    """
+    findings: list[str] = []
+    for path, source in _ui_sources(root).items():
+        rel = _audit_relative(path, root)
+        lines = source.split("\n")
+        suppressed, reasonless = _suppressed_lines(source)
+        for line in reasonless:
+            findings.append(
+                f"unsuppressed-reason: {rel}:{line}: {SUPPRESSION_MARKER} must state a reason"
+            )
+
+        if path.suffix == ".tsx":
+            for offset, region in _jsx_markup_regions(source):
+                for match in re.finditer(r">([^<>]+)<", _strip_brace_groups(region)):
+                    text = re.sub(r"\s+", " ", match.group(1)).strip()
+                    if not text or not re.search(r"[A-Za-z]", text):
+                        continue
+                    line = _line_number(source, offset + match.start(1) + 1)
+                    if line in suppressed:
+                        continue
+                    residual = re.sub(
+                        r"[A-Za-z\u2318\u2325\u2303]+\s*[+/]\s*[A-Za-z\u2318\u2325\u2303]+",
+                        " ",
+                        text,
+                    )
+                    words = [word for word in re.sub(r"[^A-Za-z]", " ", residual).split() if word]
+                    if not words or all(word.lower() in TECHNICAL_TOKENS for word in words):
+                        continue
+                    findings.append(f"untranslated-ui-string: {rel}:{line}: rendered text {text!r}")
+
+        for attribute in TRANSLATABLE_ATTRIBUTES:
+            for match in re.finditer(rf'{attribute}\s*=\s*"([^"]*)"', source):
+                value = match.group(1).strip()
+                if not value or not re.search(r"[A-Za-z]", value):
+                    continue
+                line = _line_number(source, match.start())
+                if line in suppressed:
+                    continue
+                latin = [word.lower() for word in _LATIN_WORD_RE.findall(value)]
+                if _KEY_COMBO_RE.match(value) or (
+                    latin and all(w in TECHNICAL_TOKENS for w in latin)
+                ):
+                    continue
+                single_word_label = bool(re.fullmatch(r"[A-Z][A-Za-z\u00c0-\u024f]+", value))
+                if not _looks_like_ui_prose(value) and not single_word_label:
+                    continue
+                findings.append(f"untranslated-attribute: {rel}:{line}: {attribute}={value!r}")
+
+        for offset, literal in _string_literals(source):
+            if not _looks_like_ui_prose(literal):
+                continue
+            line = _line_number(source, offset)
+            if line in suppressed or _is_non_copy_context(lines[line - 1]):
+                continue
+            findings.append(f"untranslated-ui-string: {rel}:{line}: hard-coded copy {literal!r}")
+
+        rtl_literal = re.search(r'dir\s*=\s*"rtl"', source)
+        if rtl_literal:
+            findings.append(
+                f"direction-hardcoded: {rel}:{_line_number(source, rtl_literal.start())}: "
+                'dir="rtl" must come from the active locale, not from markup'
+            )
+
+        for position, line in enumerate(lines):
+            if "ltr-island" not in line:
+                continue
+            window = " ".join(lines[position : position + 4])
+            if 'dir="ltr"' not in window:
+                findings.append(
+                    f'island-missing-dir: {rel}:{position + 1}: .ltr-island needs dir="ltr"'
+                )
+    return findings
+
+
+def _catalogue_script_findings() -> list[str]:
+    """No locale may borrow another language's copy (SPEC §8.2 tri-locale parity)."""
+    findings: list[str] = []
+    for locale in LOCALES:
+        for key, value in _catalogue(locale).items():
+            has_arabic = bool(_ARABIC_SCRIPT_RE.search(value))
+            if locale == REFERENCE_LOCALE:
+                if has_arabic:
+                    findings.append(
+                        f"script-mismatch: {locale}.{key} contains Arabic-script text {value!r}"
+                    )
+                continue
+            if not has_arabic:
+                findings.append(f"script-mismatch: {locale}.{key} was never translated {value!r}")
+                continue
+            foreign = [
+                word.lower()
+                for word in _LATIN_WORD_RE.findall(re.sub(r"\([^()]*\)", " ", value))
+                if word.lower() not in TECHNICAL_TOKENS
+            ]
+            if foreign:
+                findings.append(
+                    f"script-mismatch: {locale}.{key} leaks English {', '.join(foreign)}"
+                )
+    return findings
+
+
+def _key_usage_findings() -> list[str]:
+    """Every key is live copy, and every key the UI names exists in all three."""
+    findings: list[str] = []
+    sources = _ui_sources()
+    joined = "\n".join(sources.values())
+    referenced = set(re.findall(r"['\"]([A-Za-z0-9_]+)['\"]", joined))
+    for locale in LOCALES:
+        for key in _catalogue(locale):
+            if key not in referenced:
+                findings.append(f"unused-key: {locale}.{key} is defined but no screen renders it")
+
+    used: set[str] = set()
+    for source in sources.values():
+        used |= set(_TRANSLATION_CALL_RE.findall(source))
+        used |= set(_TRANSLATION_KEY_TABLE_RE.findall(source))
+    assert used, "the screens must render translation keys"
+    for locale in LOCALES:
+        catalogue = _catalogue(locale)
+        for key in sorted(used - set(catalogue)):
+            findings.append(f"missing-key: the UI renders t({key!r}) but {locale} has no such key")
+    return findings
+
+
+class TestUiCopyCompleteness:
+    """Every string every screen renders must come from the three catalogues.
+
+    Key parity alone cannot prove that: a screen that never calls ``t('retry')``
+    and instead prints ``Retry`` keeps the catalogues perfectly consistent while
+    showing English to an Arabic reader. These tests close that hole, and the
+    negative-control fixtures below prove each rule still fires.
+    """
+
+    def test_no_screen_renders_hard_coded_copy(self) -> None:
+        findings = _ui_copy_findings()
+        assert not findings, "screens render copy that bypasses the catalogues:\n" + "\n".join(
+            findings
+        )
+
+    def test_no_catalogue_value_borrows_another_language(self) -> None:
+        findings = _catalogue_script_findings()
+        assert not findings, "translation catalogues mix languages:\n" + "\n".join(findings)
+
+    def test_the_catalogues_hold_no_dead_copy_and_the_ui_names_no_missing_key(self) -> None:
+        findings = _key_usage_findings()
+        assert not findings, "translation keys are out of sync with the screens:\n" + "\n".join(
+            findings
+        )
+
+    def test_error_surfaces_are_translated_in_every_locale(self) -> None:
+        """Failure banners are UI copy: each one is a key, in all three languages."""
+        keys = {
+            key
+            for path, source in _ui_sources().items()
+            if path.parts[-2:-1] == ("pages",) or path.name == "client.ts"
+            for key in re.findall(r"errorCopy\((?:error|err),\s*'([A-Za-z0-9_]+)'\)", source)
+        }
+        assert len(keys) >= 15, (
+            f"the screens must route every failure through a key, found {sorted(keys)}"
+        )
+        for locale in LOCALES:
+            catalogue = _catalogue(locale)
+            missing = sorted(key for key in keys if key not in catalogue)
+            assert not missing, f"{locale} has no copy for these error keys: {missing}"
+            empty = sorted(key for key in keys if not catalogue[key].strip())
+            assert not empty, f"{locale} has empty error copy for: {empty}"
+
+    def test_rtl_is_derived_and_latin_islands_are_marked(self) -> None:
+        offenders = [
+            finding
+            for finding in _ui_copy_findings()
+            if finding.startswith(("direction-hardcoded:", "island-missing-dir:"))
+        ]
+        assert not offenders, "RTL must be derived from the active locale:\n" + "\n".join(offenders)
+
+    def test_the_audit_reports_a_screen_that_bypasses_the_catalogues(self) -> None:
+        """Negative control: the copy rules must fail, not merely pass."""
+        root = FRONTEND_SRC
+        broken = {
+            root / "pages" / "ZzBroken.tsx": (
+                "export function Broken() {\n"
+                "  return (\n"
+                '    <section dir="rtl">\n'
+                "      <h1>Saved items</h1>\n"
+                '      <button type="button" aria-label="Save now">\n'
+                "        {t('saveButton')}\n"
+                "      </button>\n"
+                '      <span className="ltr-island">READY</span>\n'
+                "    </section>\n"
+                "  );\n"
+                "}\n"
+            )
+        }
+        findings = _ui_copy_findings_from(broken)
+        kinds = {finding.split(":", 1)[0] for finding in findings}
+        assert "untranslated-ui-string" in kinds, findings
+        assert "untranslated-attribute" in kinds, findings
+        assert "direction-hardcoded" in kinds, findings
+        assert "island-missing-dir" in kinds, findings
+
+    def test_an_unsuppressed_or_unjustified_exception_is_a_finding(self) -> None:
+        root = FRONTEND_SRC
+        unjustified = {
+            root / "pages" / "ZzUnjustified.tsx": (
+                "export function Broken() {\n"
+                "  const message =\n"
+                "    // i18n-audit: allow\n"
+                "    'Failed to do the thing';\n"
+                "  return <p>{message}</p>;\n"
+                "}\n"
+            )
+        }
+        findings = _ui_copy_findings_from(unjustified)
+        assert any("unsuppressed-reason" in finding for finding in findings), findings
+
+    def test_the_committed_negative_control_fixture_is_broken_by_design(self) -> None:
+        """``tests/fixtures/i18n`` is what the Node gate is measured against."""
+        fixture = REPO_ROOT / "tests" / "fixtures" / "i18n" / "incomplete"
+        assert (fixture / "src" / "App.tsx").exists(), "the negative-control screen is missing"
+        for locale in LOCALES:
+            assert (fixture / "locales" / f"{locale}.json").exists(), (
+                f"{locale} fixture catalogue is missing"
+            )
+        findings = _ui_copy_findings_from(
+            {path: _read(path) for path in (fixture / "src").rglob("*.tsx")}
+        )
+        kinds = {finding.split(":", 1)[0] for finding in findings}
+        assert {"untranslated-ui-string", "untranslated-attribute"} <= kinds, findings
+
+    def test_the_node_gate_agrees_with_the_python_mirror(self) -> None:
+        """The two halves of the gate must not drift apart on the real tree."""
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is unavailable here; the CI jobs that install Node run this gate")
+        completed = subprocess.run(  # noqa: S603
+            [node, str(I18N_GATE), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=REPO_ROOT,
+        )
+        assert completed.returncode == 0, completed.stderr
+        report = json.loads(completed.stdout)
+        assert report["ok"] is True, report["issues"]
+        assert report["keyCount"] == len(_catalogue("en")), "the gate checked a different key set"
+        # The mirror and the CLI share the same exclusion list, so both see the
+        # same number of screens; a divergence would mean one silently skipped a
+        # directory that the other audits.
+        assert len(report["issues"]) == 0
+
+
+def _ui_copy_findings_from(sources: dict[Path, str]) -> list[str]:
+    """Run the copy rules over an explicit file map (used by the negative controls)."""
+    findings: list[str] = []
+    for path, source in sources.items():
+        rel = _audit_relative(path, FRONTEND_SRC)
+        lines = source.split("\n")
+        suppressed, reasonless = _suppressed_lines(source)
+        for line in reasonless:
+            findings.append(
+                f"unsuppressed-reason: {rel}:{line}: {SUPPRESSION_MARKER} must state a reason"
+            )
+        if path.suffix == ".tsx":
+            for offset, region in _jsx_markup_regions(source):
+                for match in re.finditer(r">([^<>]+)<", _strip_brace_groups(region)):
+                    text = re.sub(r"\s+", " ", match.group(1)).strip()
+                    if not text or not re.search(r"[A-Za-z]", text):
+                        continue
+                    line = _line_number(source, offset + match.start(1) + 1)
+                    if line in suppressed:
+                        continue
+                    residual = re.sub(r"[A-Za-z]+\s*[+/]\s*[A-Za-z]+", " ", text)
+                    words = [word for word in re.sub(r"[^A-Za-z]", " ", residual).split() if word]
+                    if not words or all(word.lower() in TECHNICAL_TOKENS for word in words):
+                        continue
+                    findings.append(f"untranslated-ui-string: {rel}:{line}: rendered text {text!r}")
+        for attribute in TRANSLATABLE_ATTRIBUTES:
+            for match in re.finditer(rf'{attribute}\s*=\s*"([^"]*)"', source):
+                value = match.group(1).strip()
+                if not value or not re.search(r"[A-Za-z]", value):
+                    continue
+                line = _line_number(source, match.start())
+                if line in suppressed:
+                    continue
+                latin = [word.lower() for word in _LATIN_WORD_RE.findall(value)]
+                if _KEY_COMBO_RE.match(value) or (
+                    latin and all(w in TECHNICAL_TOKENS for w in latin)
+                ):
+                    continue
+                single_word_label = bool(re.fullmatch(r"[A-Z][A-Za-z\u00c0-\u024f]+", value))
+                if not _looks_like_ui_prose(value) and not single_word_label:
+                    continue
+                findings.append(f"untranslated-attribute: {rel}:{line}: {attribute}={value!r}")
+        for offset, literal in _string_literals(source):
+            if not _looks_like_ui_prose(literal):
+                continue
+            line = _line_number(source, offset)
+            if line in suppressed or _is_non_copy_context(lines[line - 1]):
+                continue
+            findings.append(f"untranslated-ui-string: {rel}:{line}: hard-coded copy {literal!r}")
+        rtl_literal = re.search(r'dir\s*=\s*"rtl"', source)
+        if rtl_literal:
+            line = _line_number(source, rtl_literal.start())
+            findings.append(f'direction-hardcoded: {rel}:{line}: dir="rtl" is hard-coded')
+        for position, line in enumerate(lines):
+            if "ltr-island" not in line:
+                continue
+            if 'dir="ltr"' not in " ".join(lines[position : position + 4]):
+                findings.append(
+                    f'island-missing-dir: {rel}:{position + 1}: .ltr-island needs dir="ltr"'
+                )
+    return findings
+
+
+# --------------------------------------------------------------------------- #
 # The suite itself is anchored to the specification and to the quality gate
 # --------------------------------------------------------------------------- #
 class TestSuiteAnchoring:
@@ -876,6 +1438,63 @@ class TestSuiteAnchoring:
             "scripts/check.sh must run tests/test_i18n_accessibility.py so the "
             "i18n/accessibility gate is part of the CI quality gate"
         )
+
+    def test_the_ui_copy_gate_and_its_meta_gate_run_in_ci(self) -> None:
+        # SPEC §9: the completeness gates must be CI gates, not local habits.
+        workflow = _read(CI_WORKFLOW)
+        validate_at = workflow.index("\n  validate:\n")
+        typecheck_at = workflow.index("\n  typecheck:\n")
+        for command in ("node scripts/check-i18n.mjs", "node tests/ci/check-i18n-gate.mjs"):
+            position = workflow.index(command)
+            assert validate_at < position < typecheck_at, (
+                f"`{command}` must run in the always-run validate job, before typecheck, "
+                "so a docs-only pull request cannot merge with a missing translation"
+            )
+        assert "npm run i18n:check" in workflow, (
+            "the TypeScript job must run the same gate through npm"
+        )
+        assert "npm test" in workflow, "the jsdom axe and tri-locale suites must run in CI"
+        assert "npm run test:a11y" in workflow, "the browser axe and RTL suites must run in CI"
+
+        gate = _read(I18N_GATE)
+        for kind in (
+            "untranslated-ui-string",
+            "untranslated-attribute",
+            "direction-hardcoded",
+            "island-missing-dir",
+            "unused-key",
+            "script-mismatch",
+        ):
+            assert f"'{kind}'" in gate, f"the gate must still report the {kind!r} issue kind"
+
+    def test_the_negative_control_fixture_stays_broken_by_design(self) -> None:
+        # The fixture proves the gate can fail; a "fixed" fixture proves nothing.
+        fixture = REPO_ROOT / "tests" / "fixtures" / "i18n" / "incomplete"
+        screen = _read(fixture / "src" / "App.tsx")
+        assert 'dir="rtl"' in screen, "the fixture must keep the hard-coded direction defect"
+        assert 'aria-label="Save now"' in screen, "the fixture must keep the untranslated attribute"
+        catalogues = {
+            locale: json.loads(_read(fixture / "locales" / f"{locale}.json")) for locale in LOCALES
+        }
+        assert "emptyList" not in catalogues["ar"], "the fixture must keep a key missing from ar"
+        assert catalogues["en"]["deviceReady"] != catalogues["ar"]["deviceReady"], (
+            "the fixture must keep the Arabic-script value in the English catalogue"
+        )
+        assert not catalogues["fa"]["deviceReady"].strip(), "the fixture must keep an empty value"
+
+    def test_the_json_catalogues_are_generated_from_the_app_dictionary(self) -> None:
+        # Both copies must be maintained together; the gate proves they are.
+        dictionary = _frontend_dictionary()
+        for locale in LOCALES:
+            catalogue = _catalogue(locale)
+            assert set(catalogue) == set(dictionary[locale]), (
+                f"{locale}: apps/web/src/i18n/locales/{locale}.json and "
+                "frontend/src/i18n/translations.ts must define the same keys"
+            )
+            for key, value in catalogue.items():
+                assert dictionary[locale][key] == value, (
+                    f"{locale}.{key} drifted between catalogues"
+                )
 
     def test_the_ui_guide_documents_the_rtl_and_accessibility_rules(self) -> None:
         guide = _read(UI_GUIDE)

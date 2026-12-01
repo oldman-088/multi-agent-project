@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient, ApiError, type Approval } from '../api/client';
+import { apiClient, type Approval } from '../api/client';
+import { useApiErrorCopy } from '../api/error-copy';
 import { useUiPreferences } from '../i18n/context';
 
 export function ApprovalsPage() {
   const { t } = useUiPreferences();
+  const errorCopy = useApiErrorCopy();
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [toast, setToast] = useState('');
   const [error, setError] = useState('');
@@ -14,9 +16,9 @@ export function ApprovalsPage() {
       const data = await apiClient.listApprovals();
       setApprovals(data);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load approvals');
+      setError(errorCopy(err, 'errorLoadApprovals'));
     }
-  }, []);
+  }, [errorCopy]);
 
   useEffect(() => {
     void loadApprovals();
@@ -30,10 +32,10 @@ export function ApprovalsPage() {
         setApprovals((prev) => prev.map((a) => (a.id === id ? updated : a)));
         setToast(t('approvalToast'));
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Failed to save approval');
+        setError(errorCopy(err, 'errorSaveApproval'));
       }
     },
-    [t],
+    [t, errorCopy],
   );
 
   return (

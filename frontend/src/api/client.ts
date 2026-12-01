@@ -11,6 +11,8 @@
  * `/ws` to the backend.
  */
 
+import type { TranslationKey } from '../i18n/translations';
+
 /** Base path for every endpoint. Overridable for tests / non-standard hosts. */
 export const API_BASE = '/api';
 
@@ -268,10 +270,20 @@ export interface SendMessageInput {
 export class ApiError extends Error {
   readonly status: number;
 
-  constructor(status: number, message: string) {
+  /**
+   * Set when the message is copy the client generated itself (`errorNetwork`
+   * today): it is interface text, so the UI resolves it through the catalogue of
+   * the active locale — see `useApiErrorCopy` in `error-copy.ts` (SPEC §8.2).
+   * Left `undefined` for a `detail` the backend returned, which is data and is
+   * therefore rendered verbatim in every locale.
+   */
+  readonly translationKey?: TranslationKey;
+
+  constructor(status: number, message: string, translationKey?: TranslationKey) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.translationKey = translationKey;
   }
 }
 
@@ -318,7 +330,11 @@ async function request<T>(
     if (cause instanceof Error && cause.name === 'AbortError') {
       throw cause;
     }
-    throw new ApiError(0, 'Network request failed');
+    // The literal below is the diagnostic string (logs, `Error.message`); the UI
+    // renders `errorNetwork` from the active catalogue instead, so a transport
+    // failure is never shown as untranslated English (SPEC §8.2).
+    // i18n-audit: allow transport diagnostic paired with translationKey 'errorNetwork'
+    throw new ApiError(0, 'Network request failed', 'errorNetwork');
   }
 
   if (response.status === 204) {
@@ -504,6 +520,7 @@ export const apiClient = {
 
   engageEmergencyStop(reason?: string): Promise<EmergencyStopState> {
     return request<EmergencyStopState>('POST', API_ENDPOINTS.engageEmergencyStop.path, {
+      // i18n-audit: allow audit-trail payload stored on the run record, never rendered as UI copy
       reason: reason ?? 'Owner activated emergency stop',
     });
   },

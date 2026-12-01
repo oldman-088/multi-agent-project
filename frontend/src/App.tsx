@@ -3,6 +3,7 @@ import { NavLink, Route, Routes } from 'react-router-dom';
 import { apiClient, type AuthUser } from './api/client';
 import { CommandPalette } from './components/CommandPalette';
 import { UiPreferencesProvider, useUiPreferences } from './i18n/context';
+import type { Locale } from './i18n/translations';
 import { AgentsPage } from './pages/Agents';
 import { ApprovalsPage } from './pages/Approvals';
 import { ChatPage } from './pages/Chat';
@@ -10,6 +11,21 @@ import { CommandCenter } from './pages/CommandCenter';
 import { ConnectionsPage } from './pages/Connections';
 import { FirstRunPage } from './pages/FirstRun';
 import { RunsPage } from './pages/Runs';
+
+/**
+ * Language menu (SPEC §8.2).
+ *
+ * The names are ISO 639 *endonyms*: each language is written in its own script on
+ * purpose, so a Persian reader finds the Persian entry even while the interface
+ * is still Arabic. This is the one part of the header that must NOT go through
+ * `t()` — translating an endonym makes it unfindable — and `scripts/check-i18n.mjs`
+ * allows these three literals while still failing any other hard-coded copy.
+ */
+const LOCALE_OPTIONS: ReadonlyArray<{ code: Locale; name: string }> = [
+  { code: 'ar', name: 'العربية' },
+  { code: 'en', name: 'English' },
+  { code: 'fa', name: 'فارسی' },
+];
 
 function AppShellInner() {
   const { locale, setLocale, theme, toggleTheme, t } = useUiPreferences();
@@ -165,50 +181,32 @@ function AppShellInner() {
             type="button"
             className="btn-secondary"
             data-testid="language-switch"
+            aria-haspopup="menu"
             aria-expanded={langMenuOpen}
+            aria-label={t('languageLabel')}
             onClick={() => setLangMenuOpen((prev) => !prev)}
           >
-            {locale === 'ar' ? 'العربية (Arabic)' : locale === 'fa' ? 'فارسی' : 'English'}
+            {LOCALE_OPTIONS.find((option) => option.code === locale)?.name ?? locale}
           </button>
 
           {langMenuOpen && (
-            <div role="menu" className="header-controls">
-              <button
-                type="button"
-                role="menuitem"
-                className="btn-secondary"
-                data-testid="lang-ar"
-                onClick={() => {
-                  setLocale('ar');
-                  setLangMenuOpen(false);
-                }}
-              >
-                العربية
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="btn-secondary"
-                data-testid="lang-en"
-                onClick={() => {
-                  setLocale('en');
-                  setLangMenuOpen(false);
-                }}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="btn-secondary"
-                data-testid="lang-fa"
-                onClick={() => {
-                  setLocale('fa');
-                  setLangMenuOpen(false);
-                }}
-              >
-                فارسی
-              </button>
+            <div role="menu" className="header-controls" aria-label={t('languageLabel')}>
+              {LOCALE_OPTIONS.map((option) => (
+                <button
+                  key={option.code}
+                  type="button"
+                  role="menuitem"
+                  className="btn-secondary"
+                  data-testid={`lang-${option.code}`}
+                  aria-current={option.code === locale ? 'true' : undefined}
+                  onClick={() => {
+                    setLocale(option.code);
+                    setLangMenuOpen(false);
+                  }}
+                >
+                  {option.name}
+                </button>
+              ))}
             </div>
           )}
 

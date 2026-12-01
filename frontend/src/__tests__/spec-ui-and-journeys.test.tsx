@@ -272,7 +272,12 @@ describe('Integrated UI journeys across App shell', () => {
     await userEvent.click(screen.getByTestId('nav-runs-nav'));
     expect(await screen.findByTestId('runs-heading')).toBeInTheDocument();
     await userEvent.click(await screen.findByTestId('open-live-browser-button'));
-    expect(screen.getByTestId('waiting-for-user-banner')).toHaveTextContent(/This agent needs you/);
+    // The journey renders in the default Arabic locale, so the banner has to carry
+    // the Arabic copy. Asserting the English phrase here would only stay green
+    // while the AR catalogue leaked English into it — which it no longer does.
+    expect(screen.getByTestId('waiting-for-user-banner')).toHaveTextContent(
+      TRANSLATIONS.ar.waitingForUserBanner,
+    );
     await userEvent.click(screen.getByTestId('resume-button'));
     expect(await screen.findByTestId('resumed-indicator')).toBeInTheDocument();
 

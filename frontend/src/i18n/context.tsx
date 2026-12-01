@@ -101,16 +101,24 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Fallback for components rendered outside the App shell (isolated unit tests).
+ *
+ * It is a module-level constant, not an object literal inside the hook: a fresh
+ * `t` on every render would change the identity of every `useCallback`/`useEffect`
+ * that depends on it, which re-triggers page loads in a loop. Keeping the
+ * fallback stable is what makes `useApiErrorCopy` (and therefore every error
+ * banner) safe to compose into those callbacks.
+ */
+const FALLBACK_UI_PREFERENCES: UiPreferencesContextValue = {
+  locale: 'en',
+  dir: 'ltr',
+  theme: 'dark',
+  setLocale: () => undefined,
+  toggleTheme: () => undefined,
+  t: (key: TranslationKey) => TRANSLATIONS.en[key],
+};
+
 export function useUiPreferences(): UiPreferencesContextValue {
-  const ctx = useContext(UiPreferencesContext);
-  if (ctx) return ctx;
-  // Fallback for isolated component unit tests rendered outside App shell.
-  return {
-    locale: 'en',
-    dir: 'ltr',
-    theme: 'dark',
-    setLocale: () => undefined,
-    toggleTheme: () => undefined,
-    t: (key: TranslationKey) => TRANSLATIONS.en[key],
-  };
+  return useContext(UiPreferencesContext) ?? FALLBACK_UI_PREFERENCES;
 }

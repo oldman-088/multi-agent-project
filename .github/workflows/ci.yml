@@ -129,6 +129,16 @@ jobs:
       # always-on job, independent of whether the `a11y` browser job ran.
       - name: Validate the RTL/LTR screenshot baseline inventory
         run: node tests/ci/check-a11y-snapshots.mjs
+      # Language coverage and accessibility are gated here as well, in the job
+      # that installs nothing: `scripts/check-i18n.mjs` and
+      # `tests/ci/check-i18n-gate.mjs` use Node built-ins only, so a pull request
+      # can never merge with a missing `ar`/`en`/`fa` string, with hard-coded
+      # English on a screen, or with the axe/RTL suites unwired — even when the
+      # change only touches documentation.
+      - name: Check tri-locale coverage, RTL correctness and UI-copy completeness
+        run: node scripts/check-i18n.mjs
+      - name: Validate the language-coverage and accessibility CI wiring
+        run: node tests/ci/check-i18n-gate.mjs
 
   # TypeScript gate. Guarded at STEP level on the TypeScript project file:
   # `tsc --noEmit` reads tsconfig.json, so the job only does work when a TS
