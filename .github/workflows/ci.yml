@@ -123,6 +123,11 @@ jobs:
       # and docs/ACCEPTANCE.md, so the report cannot drift from the status tables.
       - name: Validate the progress report against the status documents
         run: node tests/ci/check-progress-report.mjs
+      # The remaining-work and risk estimate (docs/STATUS.md) is recomputed here
+      # from docs/ORCHESTRATION.md and docs/IMPLEMENTATION_STATUS.md, so it cannot
+      # silently overstate completion when a status table changes.
+      - name: Validate the status estimate report against the status documents
+        run: node tests/ci/check-status-report.mjs
       # The committed RTL/LTR screenshot baselines are inventory-checked here,
       # without a browser: a pull request that adds a page but forgets its
       # Arabic/English baseline (or leaves an orphan PNG behind) fails in this
