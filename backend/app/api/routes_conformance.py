@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.deps import ApiErrorException, Principal, get_current_principal, require_roles
 from backend.app.core.db import get_db_session
-from backend.app.core.security import hash_token, sanitize_untrusted_content
+from backend.app.core.security import hash_token, redact_secrets, sanitize_untrusted_content
 from backend.app.models import (
     Agent,
     Approval,
@@ -349,6 +349,33 @@ async def invoke_tool(
     try:
         jsonschema.validate(instance=body.arguments, schema=tool_def.input_schema)
     except jsonschema.ValidationError as exc:
+        # SPEC §3.2: every tool invocation is audited, including one rejected
+        # for invalid arguments. The validation error itself is preserved in
+        # the HTTP response; the audit row records the failure without the raw
+        # arguments so no secret-like value is persisted.
+        session.add(
+            AuditLog(
+                id=new_id("aud"),
+                organization_id=principal.organization_id,
+                actor_id=principal.user_id,
+                run_id=body.run_id,
+                action="tools.invoke",
+                decision="validation_failed",
+                details_json=json.dumps(
+                    redact_secrets(
+                        {
+                            "outcome": "validation_failed",
+                            "decision": "validation_failed",
+                            "tool": body.tool_slug,
+                            "reason": exc.message,
+                        }
+                    ),
+                    ensure_ascii=False,
+                ),
+                created_at=utc_now_iso(),
+            )
+        )
+        await session.commit()
         raise ApiErrorException(422, "invalid_tool_arguments", exc.message) from exc
 
     if body.agent_id is not None:
@@ -531,6 +558,8 @@ async def list_conformance_audit(
     out: list[dict[str, Any]] = []
     for r in rows:
         details = json.loads(r.details_json) if r.details_json else {}
+        # Public view: redact secret-like values at serialization (SPEC §§3.2, 7)
+        # so even rows persisted before redaction existed are safe to read.
         out.append(
             {
                 "id": r.id,
@@ -539,7 +568,7 @@ async def list_conformance_audit(
                 "action": r.action,
                 "decision": r.decision,
                 "outcome": details.get("outcome", r.decision),
-                "context": details,
+                "context": redact_secrets(details),
                 "created_at": r.created_at,
             }
         )
@@ -669,8 +698,11 @@ async def set_kill_switch(
             actor_id=principal.user_id,
             action="system.emergency_stop",
             decision="engaged" if body.engage else "cleared",
+            # The reason is redacted before persistence so secret-like values
+            # never reach the audit store or its public views (SPEC §§3.2, 7).
             details_json=json.dumps(
-                {"outcome": "success", "engage": body.engage, "reason": reason}
+                redact_secrets({"outcome": "success", "engage": body.engage, "reason": reason}),
+                ensure_ascii=False,
             ),
             created_at=now,
         )

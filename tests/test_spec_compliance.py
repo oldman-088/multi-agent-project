@@ -14,24 +14,19 @@ Traceability:
 - §9: the quality gate is wired to run this module from scripts/check.sh and CI path filters.
 
 Known implementation gaps are recorded as non-strict xfails until their owners fix them. Remove
-an xfail marker in the same change that verifies the corresponding fix.
+an xfail marker in the same change that verifies the corresponding fix. All four probes below
+were xfail-marked until AATM-5375bb79-1d8f-4fe8-b426-b6730f50cbb8 verified their fixes and
+removed the markers in the same change (GitHub issues #37, #38, #39, #40):
 
-| ID | Compliance probe | SPEC | Fix owner |
-| --- | --- | --- | --- |
-| C1 | Connection capability vocabulary | §4.4 | Worker 3 — connections/bridge |
-| C2 | One-time browser terms acknowledgement | §3.1 | Worker 3 — connections/bridge |
-| A1 | Tool invocation audit completeness | §3.2 | Worker 1 — backend/audit |
-| S1 | Secret redaction in public views | §§3.2, 7 | Worker 1 — security/redaction |
-
-Observed behaviors:
-- C1 (`test_connection_defaults_capability_vocabulary_and_secret_non_disclosure`):
-  `max_prompt_characters` is missing; `max_concurrency` is `8` instead of a status value.
-- C2 (`test_browser_transport_does_not_prompt_for_terms_again_after_acknowledgement`):
-  later transport creation returns 422 after prior acknowledgement.
-- A1 (`test_tool_gateway_validates_executes_and_audits_public_decisions`):
-  five calls yield four audit rows; invalid arguments are not audited.
-- S1 (`test_secret_like_event_values_are_redacted_from_public_event_and_audit_views`):
-  a secret-like reason is exposed in an event or audit view.
+- C1 `max_prompt_characters`/`max_concurrency` now use the §3.3 status vocabulary on
+  `GET /api/connections/{id}/capabilities` (`backend/app/connections/base.py`).
+- C2 the browser terms acknowledgement is persisted once per owner (organization scope) and
+  later transports inherit it (`backend/app/api/routes_connections.py`).
+- A1 tool invocations rejected for invalid arguments are audited
+  (`backend/app/api/routes_conformance.py::invoke_tool`).
+- S1 secret-like values are redacted before audit/event persistence and again at public
+  event/audit serialization (`backend/app/core/security.py::redact_secrets` applied in
+  `routes_conformance.py`, `routes_ops.py`, `native_react.py`, `events/bus.py`).
 
 The API cannot black-box verify source-layout/license claims, actual host sandbox isolation, a
 separate bridge process that is not exposed by this app, desktop/tray/hotkey behavior, or visual
@@ -542,13 +537,6 @@ def test_viewer_permissions_and_organization_isolation_are_enforced(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "SPEC §4.4: max_prompt_characters is omitted and max_concurrency is numeric; "
-        "observed API mismatch; fix owner: Worker 3 (connections/bridge)."
-    ),
-)
 def test_connection_defaults_capability_vocabulary_and_secret_non_disclosure(
     api: httpx.Client, tenant: Tenant
 ) -> None:
@@ -643,13 +631,6 @@ def test_browser_terms_acknowledgement_is_recorded_for_the_connection(
     assert acknowledged.json()["terms_acknowledged_at"]
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "SPEC §3.1: acknowledgement is once per owner/transport; observed later transport "
-        "returns 422; fix owner: Worker 3 (connections/bridge)."
-    ),
-)
 def test_browser_transport_does_not_prompt_for_terms_again_after_acknowledgement(
     api: httpx.Client, tenant: Tenant
 ) -> None:
@@ -1098,13 +1079,6 @@ def test_run_events_and_emergency_state_survive_an_application_restart(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "SPEC §3.2: every tool call is audited; observed 4 audit rows for 5 calls because the "
-        "invalid-arguments request is not audited; fix owner: Worker 1 (backend/audit)."
-    ),
-)
 def test_tool_gateway_validates_executes_and_audits_public_decisions(
     api: httpx.Client, tenant: Tenant
 ) -> None:
@@ -1351,13 +1325,6 @@ def test_documented_emergency_stop_routes_block_and_restore_work(
     assert api.get("/api/system/emergency-stop", headers=tenant.headers).json()["engaged"] is False
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "SPEC §§3.2, 7: secret-like values must be redacted from public events and audit views; "
-        "observed reason exposure; fix owner: Worker 1 (security/redaction)."
-    ),
-)
 def test_secret_like_event_values_are_redacted_from_public_event_and_audit_views(
     api: httpx.Client, tenant: Tenant
 ) -> None:

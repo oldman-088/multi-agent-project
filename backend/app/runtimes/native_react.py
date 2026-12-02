@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.connections.base import GenerationRequest, ModelConnection
 from backend.app.core.config import get_settings
-from backend.app.core.security import sanitize_untrusted_content, strip_chain_of_thought
+from backend.app.core.security import (
+    redact_secrets,
+    sanitize_untrusted_content,
+    strip_chain_of_thought,
+)
 from backend.app.events.bus import EventService
 from backend.app.models import (
     Agent,
@@ -110,7 +114,12 @@ async def engage_emergency_stop(
             actor_id=actor_id,
             action="system.emergency_stop.engaged",
             decision="engaged",
-            details_json=json.dumps({"reason": reason, "cancelled_runs": cancelled_ids}),
+            # Redacted before persistence: the stop reason must not carry
+            # secret-like values into audit views (SPEC §§3.2, 7).
+            details_json=json.dumps(
+                redact_secrets({"reason": reason, "cancelled_runs": cancelled_ids}),
+                ensure_ascii=False,
+            ),
             created_at=now,
         )
     )

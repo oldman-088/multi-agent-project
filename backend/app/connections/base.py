@@ -14,7 +14,21 @@ CapabilityLevel = Literal["supported", "partial", "unsupported", "not_verified"]
 
 @dataclass(frozen=True)
 class ConnectionCapabilities:
-    """Honest capability declaration per SPEC §3.3 & §4.4."""
+    """Honest capability declaration per SPEC §3.3 & §4.4.
+
+    All eight declared fields — including ``max_concurrency`` and
+    ``max_prompt_characters`` — use the §3.3 status vocabulary
+    (``supported`` / ``partial`` / ``unsupported`` / ``not_verified``).
+    Status mapping for the two capacity fields:
+
+    * ``max_concurrency`` — ``supported`` when the connection serves several
+      requests in parallel, ``partial`` when it is single in-flight request
+      (browser tabs queue extra work and report a queue position), and
+      ``not_verified`` when the transport has never talked to a real provider.
+    * ``max_prompt_characters`` — ``supported`` when a documented prompt limit
+      is actually enforced, ``partial`` when the limit is declared but only
+      enforced upstream, and ``not_verified`` when it is unknown.
+    """
 
     streaming: CapabilityLevel
     native_tool_calling: CapabilityLevel
@@ -22,8 +36,8 @@ class ConnectionCapabilities:
     multimodal_input: CapabilityLevel
     usage_reporting: CapabilityLevel
     agent_mode: CapabilityLevel
-    max_concurrency: int
-    max_prompt_chars: int
+    max_concurrency: CapabilityLevel
+    max_prompt_characters: CapabilityLevel
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -34,7 +48,7 @@ class ConnectionCapabilities:
             "usage_reporting": self.usage_reporting,
             "agent_mode": self.agent_mode,
             "max_concurrency": self.max_concurrency,
-            "max_prompt_chars": self.max_prompt_chars,
+            "max_prompt_characters": self.max_prompt_characters,
         }
 
 

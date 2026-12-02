@@ -23,7 +23,6 @@ from backend.app.connections.base import (
 from backend.app.connections.claude import ClaudeApiConnection, ClaudeBridgeConnection
 from backend.app.core.security import resolve_credential_ref
 from integrations.browser_bridge.protocol import (
-    MAX_PROMPT_CHARS,
     AgentPageState,
     BridgeExecutionError,
 )
@@ -65,8 +64,13 @@ class BrowserSessionConnection:
             multimodal_input="not_verified",
             usage_reporting="unsupported",
             agent_mode="supported",
-            max_concurrency=1,
-            max_prompt_chars=MAX_PROMPT_CHARS,
+            # SPEC §4.4: one in-flight request per tab; extra requests are
+            # queued and their queue position reported — concurrency is only
+            # available by adding tabs/profiles, never within one tab.
+            max_concurrency="partial",
+            # Enforced by the bridge: send_prompt rejects prompts above
+            # MAX_PROMPT_CHARS.
+            max_prompt_characters="supported",
         )
 
     async def generate(self, request: GenerationRequest) -> GenerationResult:
@@ -169,8 +173,10 @@ class LocalOllamaConnection:
             multimodal_input="unsupported",
             usage_reporting="supported" if self.live_http else "unsupported",
             agent_mode="unsupported",
-            max_concurrency=4,
-            max_prompt_chars=64_000,
+            max_concurrency="supported",
+            # The 64k limit is declared but enforced only by the live server;
+            # the deterministic local path does not truncate.
+            max_prompt_characters="partial",
         )
 
     async def generate(self, request: GenerationRequest) -> GenerationResult:
@@ -289,8 +295,10 @@ class OpenAICompatibleConnection:
             multimodal_input="not_verified",
             usage_reporting="unsupported",
             agent_mode="unsupported",
-            max_concurrency=1,
-            max_prompt_chars=128_000,
+            # Temporary simulator: it never reaches a real provider, so its
+            # capacity limits are unknown, not zero (SPEC §3.3 honesty rule).
+            max_concurrency="not_verified",
+            max_prompt_characters="not_verified",
         )
 
     async def generate(self, request: GenerationRequest) -> GenerationResult:
